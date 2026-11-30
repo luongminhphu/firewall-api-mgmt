@@ -154,7 +154,7 @@ class Settings:
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "").strip()
 
     APP_NAME: str = "Firewall Management"
-    APP_VERSION: str = "2.6.1"
+    APP_VERSION: str = "2.6.2"
 
     @property
     def auth_modes(self) -> list[str]:

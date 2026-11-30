@@ -796,3 +796,11 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - Excel: một sheet "Tài khoản VPN cần xác nhận", Quyết định "Còn cần / Thu hồi" + Ghi chú; khoá các cột còn lại.
 - Quy đổi sang quyết định theo rule do Infra làm (README §6.9). Rule không gắn tài khoản và tài khoản ngoài phạm vi firewall VPN (ghi "Không còn
   tài khoản trên firewall") cần Infra tự xem xét. Thư HTML lớn có thể bị Gmail cắt (> ~120 dòng); người nhận dùng Outlook.
+
+## 29. File Excel rà soát VPN trình bày lại (v2.6.2, 30/11/2026)
+
+- `draft_xlsx`: kiểu giấy tiêu đề (logo trên cùng — `reports.logo.logo_png`, co theo tỉ lệ; tiêu đề, phụ đề; khối thông tin bằng ô gộp; hộp hướng dẫn),
+  bảng 7 cột STT · Tài khoản · Loại VPN · Trạng thái · Ghi chú hệ thống · Quyết định · Ghi chú / lý do. Font **Arial** toàn file (Inter không có trên máy
+  người dùng → Excel thay font); màu HSC; viền mảnh, nền xen kẽ; cấu hình in ngang vừa 1 trang, lặp header.
+- Bỏ cột Tên hiển thị và Firewall theo yêu cầu chủ sản phẩm → gộp một dòng / tài khoản (`_merge_accounts`: hợp loại VPN, nối trạng thái khác nhau).
+  Bảng HTML trong email vẫn giữ hai cột này.
