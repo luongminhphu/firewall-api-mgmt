@@ -294,9 +294,12 @@ $("#rv-mail-table").addEventListener("click", async (e) => {
         <label class="field"><span>Tiêu đề</span><input id="dm-subject" value="${esc(d.subject)}" maxlength="250" /></label>
         <label class="field"><span>Nội dung (sửa được)</span><textarea id="dm-body" rows="18">${esc(d.body)}</textarea></label>
         <p id="dm-msg" class="alert hidden" role="status"></p>
+        <label class="field"><span>Gửi thử tới (xem trước thư)</span><input id="dm-test" type="text" value="${esc(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(state.user || "") ? state.user : "")}" placeholder="email.cua.ban@hsc.com.vn" /></label>
+        <p class="tiny muted">Thư thử có tiêu đề [GỬI THỬ], chỉ gửi tới địa chỉ này, không tính là đã gửi cho group.</p>
         <div class="actions">
           <button class="btn btn--ghost" type="button" id="dm-copy">Sao chép nội dung</button>
           <button class="btn" type="button" id="dm-eml">Tải .eml (thư nháp Outlook)</button>
+          <button class="btn" type="button" id="dm-test-send">Gửi thử</button>
           <button class="btn btn--primary" type="button" id="dm-send">Gửi qua SMTP</button>
         </div>
       </form>`);
@@ -342,6 +345,16 @@ $("#modal").addEventListener("click", async (e) => {
     } catch (ex) {
       dmSay(ex.message, "error");
     }
+  } else if (e.target.id === "dm-test-send") {
+    const btn = $("#dm-test-send");
+    btn.disabled = true;
+    try {
+      const r = await api(`${url}/test`, { method: "POST", body: { ...draftBody(), test_to: $("#dm-test").value } });
+      dmSay(r.message, "ok");
+    } catch (ex) {
+      dmSay(ex.message, "error");
+    }
+    btn.disabled = false;
   } else if (e.target.id === "dm-send") {
     const d = draftBody();
     if (!(await confirmAction({ title: mail.sent ? "Gửi lại email rà soát?" : "Gửi email rà soát?", ok: mail.sent ? "Gửi lại" : "Gửi email", danger: false,

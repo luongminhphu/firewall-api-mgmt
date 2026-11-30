@@ -1,52 +1,45 @@
 # Mục tiêu
-Roadmap F1 + F2: Infra nhận email khi (F1) một firewall mất kết nối XML API kéo dài, kèm email khi hồi phục, và (F2) có người sửa
-`SCANPORT GROUP` trực tiếp trên WebAdmin (drift). Trạng thái firewall trên giao diện thành dữ liệu sống.
+Trong hộp soạn email rà soát quyền VPN (Rà soát › email từng group), quản trị viên **gửi thử** đúng tiêu đề + nội dung đang soạn tới
+địa chỉ của mình để xem trước trong hộp thư (Outlook), trước khi gửi thật cho đại diện team.
+
+Bổ sung (người dùng 30/11): Cài đặt › Email › SMTP có nút **Kiểm tra kết nối** — xem kết nối tới máy chủ SMTP có hoạt động không
+(TCP, TLS, đăng nhập) với giá trị đang nhập trên form, không cần lưu, không gửi thư.
 
 # Ngoài phạm vi
-- Kênh khác email (Teams, SMS, Prometheus — roadmap F9).
-- Kiểm tra song song nhiều firewall (tuần tự đủ cho ≤ 10 firewall với chu kỳ 5 phút).
-- Đổi cách phát hiện drift (giữ `changelog.detect_drift` chạy trong lượt quét cache).
+- Gửi thử các email tự động (mở đợt / nhắc / quá hạn / đóng đợt, nhắc hạn VPN) — làm sau nếu cần.
+- Đổi nội dung bản nháp, đổi luồng gửi thật / .eml.
 
 # Ràng buộc & quyết định
-- D0 (yêu cầu người dùng 27/11): email drift **chỉ khi thời điểm drift ngoài giờ hành chính / cuối tuần / ngày lễ**. Trong giờ hành chính team network
-  quản trị trực tiếp trên WebAdmin là bình thường → vẫn ghi Lịch sử thay đổi, không email. "Giờ hành chính" dùng chung lịch của Tự động chặn
-  (`autoblock.settings.window_reason`: khung 18:00–08:00, thứ 7/CN, ngày lễ) — tính với `window_enabled` coi như bật (lịch tắt 24/7 không có nghĩa
-  "luôn ngoài giờ"). Thời điểm = `GroupChange.ts` của dòng drift.
-- D1: **Job fw-health** `jobs.every("fw-health", FW_HEALTH_MINUTES*60)` (env, mặc định 5; 0 = tắt): mỗi firewall đang bật gọi `cli.get_group(BLOCK_GROUP)`
-  (Get lọc theo tên, nhẹ, đã có trong allowlist policy.py — không lệnh ghi). Thành công = sống; cập nhật `mark_status`. Mỗi firewall try/except +
-  commit riêng (C-03). `auth_error` → giãn chu kỳ firewall đó 60 phút để không khoá tài khoản API (C-07).
-- D1b: **Drift gần thời gian thực**: nếu tập tên thành viên probe đọc được khác cache → chạy `group_cache.scan(mode="lite")` NGAY trong probe, dưới
-  `fw_lock` (khoá ghi theo firewall) lấy kiểu không chờ; đang có lệnh chặn thì bỏ lượt này (C-01).
-- D1c: `group_cache.scan` (mọi chế độ): nếu có `GroupChange` add/remove do app của firewall đó ghi SAU lúc scan bắt đầu đọc → bỏ `detect_drift`
-  lượt này, đánh dấu dirty để lượt sau so lại (sửa race drift giả có sẵn — C-01).
-- D2: Audit chỉ khi trạng thái **probe** đổi (so với trạng thái probe trước lưu trong state, không so `last_status` mà luồng chặn cũng ghi — C-02),
-  action `fw_health`, actor `system`.
-- D3: F1 email khi lỗi liên tục ≥ `fw_down_minutes` (mặc định 15) từ `down_since`; email hồi phục chỉ khi đã gửi email lỗi. State
-  `{fw_id: {status, down_since, alerted, next_probe_at}}` trong AppSetting khoá riêng `alerts.state`; firewall tắt / bị xoá → xoá state (C-03).
-- D4: F2 trong `notify.run_cycle`, bước riêng có try riêng (C-05): đọc drift `id > con trỏ` (AppSetting `alerts.state`), **con trỏ luôn tiến kể cả
-  khi cảnh báo tắt** (bật lại không xả lịch sử); lọc theo D0; gom theo `batch_id` (mỗi lô một email, dedupe `drift:<batch_id>`, C-06), ≤ 50 dòng.
-  Lần đầu: con trỏ = max id, không gửi lịch sử.
-- D5: fw-health chỉ `enqueue` (không deliver); `deliver` bọc `jobs.lock("outbox-deliver", blocking=False)` để không pod/luồng nào gửi trùng (C-04).
-  Dedupe: `fw_down:<fw>:<down_since>`, `fw_up:<fw>:<down_since>`, `drift:<batch_id>`.
-- D6: Cấu hình **tách khỏi công tắc nhắc hạn VPN** (C-08): thêm vào notify cfg `DEFAULTS` (để update_cfg không xoá): `alert_fw_down` (true),
-  `fw_down_minutes` (15, 5–1440), `alert_drift` (true). Gửi khi loại đó bật và có `infra_emails` — KHÔNG phụ thuộc `enabled` (nhắc hạn VPN).
-  `GET/PUT /api/notify/settings` thêm khoá: cố ý đổi API, ghi lại contract snapshot — lý do: cấu hình cảnh báo F1/F2.
-- D7: Nội dung tiếng Việt: tên firewall, site, thời điểm giờ VN, thông điệp lỗi (cắt 500 ký tự), IP drift thêm/bớt + giờ + lý do ngoài giờ
-  ("Cuối tuần", "Ngoài giờ 18:00–08:00", "Ngày lễ: …"). Link L2 nếu có APP_BASE_URL.
-- D8: Không lệnh ghi mới, không nới policy.py (Quy tắc 1). Không thêm bảng/cột.
-- Deferred: gộp nhiều firewall down trong một email (Q2); song song probe.
+- D1: API mới `POST /api/review/campaigns/{cid}/drafts/{scope}/test` (chỉ **quản trị viên**, như /send). Body: `subject`, `body`, `to`, `cc`
+  (người nhận thật — chỉ để ghi vào đầu thư thử), `test_to` (chuỗi/danh sách; bỏ trống → email đăng nhập của người bấm nếu có "@").
+  Cố ý thêm API → ghi lại contract snapshot (`CONTRACT_RECORD=1`), lý do: gửi thử email rà soát.
+- D2: Thư thử: tiêu đề `[GỬI THỬ] ` + tiêu đề đang soạn (≤ 250, gộp xuống dòng); đầu nội dung một khối:
+  "THƯ GỬI THỬ — chưa gửi cho đại diện team. Khi gửi thật: Tới …; Cc …" rồi dòng trống, rồi nội dung y nguyên.
+- D3: **Không** gọi `record_mail` (không vào nhật ký chuỗi băm "đã thông báo đại diện" — bằng chứng ISO phải chỉ gồm lần gửi thật);
+  "Đã gửi" trong bảng không đổi. Vẫn ghi `audit(action="review")` "Gửi thử email rà soát <scope> tới …".
+- D4: `test_to` tối đa 3 địa chỉ hợp lệ (`smtp.parse_emails`); không có địa chỉ hợp lệ → 400 tiếng Việt "Nhập email nhận thư thử".
+  SMTP lỗi → 400 "Gửi thử không thành công: …" (như /send).
+- D5: Giao diện: trong modal soạn thư thêm ô "Gửi thử tới" (mặc định email đăng nhập của người dùng) + nút "Gửi thử" (không hỏi xác nhận);
+  kết quả hiện ở #dm-msg ("Đã gửi thử tới … — kiểm tra hộp thư."). Đặt cạnh các nút hiện có, thứ tự: Sao chép · Tải .eml · Gửi thử · Gửi qua SMTP.
+
+- D6: API mới `POST /api/settings/smtp/check` (chỉ admin): body tuỳ chọn host, port, security, verify_tls, username, password (thiếu →
+  giá trị đã lưu; password trống → mật khẩu đã lưu, có cờ `use_saved_password` ngầm). Kiểm hợp lệ giống `update_cfg` (dùng chung code,
+  không chép). KHÔNG lưu cấu hình, KHÔNG gửi thư. Chạy tuần tự: kết nối (+SSL) → EHLO → STARTTLS (nếu chọn) → đăng nhập (nếu có tài khoản) →
+  NOOP → QUIT; dừng ở bước lỗi đầu tiên. Trả `{ok, steps: [{step, ok, message}], elapsed_ms}`; thông điệp tiếng Việt, không chứa mật khẩu.
+  Timeout = SMTP_TIMEOUT. Audit `settings_cud`? → không; audit action `smtp_check` (target host:port, ok/error). Cố ý thêm API → contract.
+- D7: Giao diện: nút "Kiểm tra kết nối" cạnh "Lưu SMTP"; kết quả hiển thị danh sách bước ✓/✗ + thời gian, dưới nút. Ghi chú: "Chưa lưu cấu hình".
 
 # Tiêu chí hoàn thành (kiểm chứng được)
-- [x] `tests/alerts_test.py` (SQLite + PostgreSQL): firewall trỏ cổng đóng → sau ngưỡng có đúng 1 email `fw_down` (chạy job nhiều lần vẫn 1);
-      trỏ lại mock → 1 email `fw_up`; chưa quá ngưỡng → không email; Thông báo tắt / alert_fw_down tắt → không email; audit `fw_health` chỉ ở lần đổi trạng thái.
-- [x] Drift: sửa group trên mock ngoài app → probe phát hiện trong cùng lượt → GroupChange drift; drift lúc ngoài giờ → 1 email liệt kê IP; drift trong giờ hành chính → không email nhưng có trong Lịch sử; chạy lại → không trùng; lần đầu / bật lại sau khi tắt không gửi lịch sử; lệnh chặn chen giữa lượt quét → không drift giả.
-- [x] `policy_guard_test.py` pass (không lệnh ghi mới); `contract_test.py` pass sau khi ghi lại snapshot có chủ đích; `run_all.sh` pass.
-- [x] Cài đặt › Email có 3 ô cấu hình mới (UI smoke). README (biến `FW_HEALTH_MINUTES`, mục cảnh báo), architecture.md, roadmap F1/F2 xong.
+- [x] Test (vpn_groups_test.py đã có mock SMTP + drafts): gửi thử → mock SMTP nhận 1 thư tới test_to, tiêu đề bắt đầu "[GỬI THỬ]", body có "Khi gửi thật" + người nhận thật + nội dung; nhật ký mail_log / drafts[].sent KHÔNG đổi; audit có dòng gửi thử; test_to trống → gửi tới email người bấm; test_to rác → 400; vai trò Write/Readonly → 403.
+- [x] SMTP check: mock SMTP (security none) → tất cả bước ✓, file out mock không có thư mới; mật khẩu "sai" → dừng ở bước đăng nhập; cổng đóng → dừng ở kết nối, nhanh; giá trị form chưa lưu được dùng, cấu hình đã lưu không đổi; password trống dùng mật khẩu đã lưu; viewer → 403.
+- [x] ui_smoke: modal có ô + nút Gửi thử; bấm → thông báo thành công (mock SMTP nếu ui_smoke có, nếu không: kiểm thông báo lỗi SMTP chưa cấu hình hiển thị đúng ở #dm-msg).
+- [x] contract_test pass sau khi ghi lại snapshot có chủ đích; policy_guard pass; run_all.sh pass. README (mục Rà soát), architecture.md, lịch sử phiên bản 2.5.1.
 
 # Task
 | ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
 |----|-------|-----------|--------|------------|
-| T-01 | Cấu hình notify (3 khoá) + job fw-health (probe, state, F1 email, audit chuyển trạng thái) + khoá deliver + test | — | Cao | done |
-| T-02 | Drift gần thời gian thực (D1b, D1c) + email drift ngoài giờ (D0, D4) + test | T-01 | Cao | done |
-| T-03 | Giao diện Cài đặt › Email + ui_smoke + contract snapshot | T-02 | TB | done |
-| T-04 | Tài liệu (Opus) | T-03 | Thấp | done |
+| T-01 | API gửi thử + test backend + contract snapshot | — | TB | done |
+| T-02 | Giao diện modal + ui_smoke | T-01 | Thấp | done |
+| T-04 | API kiểm tra kết nối SMTP (smtp.py + router) + test + contract | T-01 | TB | done |
+| T-05 | Nút Kiểm tra kết nối trong Cài đặt › Email + ui_smoke | T-02, T-04 | Thấp | done |
+| T-03 | Tài liệu (Opus) | T-05 | Thấp | done |

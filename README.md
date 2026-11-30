@@ -627,7 +627,10 @@ Ghi mọi thao tác: ai, lúc nào, IP nào, firewall nào, kết quả. Có b�
 - **Quản trị viên:**
   - mở đợt (tự mở trong 15 ngày đầu quý, hoặc mở tay); app chụp ảnh rule VPN và tài khoản mồ côi tại thời điểm mở;
   - theo dõi tiến độ từng team, quyết định thay khi cần, đóng đợt (mục chưa quyết định ghi "Không phản hồi");
-  - tải **CSV bằng chứng** và **CSV cần thu hồi**; kiểm tra chuỗi băm.
+  - tải **CSV bằng chứng** và **CSV cần thu hồi**; kiểm tra chuỗi băm;
+  - **soạn email cho từng group** (sửa được tiêu đề, nội dung), **Gửi thử** tới email của mình để xem trước trong hộp thư (tiêu đề
+    `[GỬI THỬ]`, đầu thư ghi người nhận thật; chỉ gửi tới địa chỉ thử, không tính là đã gửi, không vào nhật ký bằng chứng), rồi gửi thật qua
+    SMTP hoặc tải `.eml` mở bằng Outlook.
 - **Đại diện team:**
   - mở link trong email, đăng nhập Microsoft, vào với vai trò **Rà soát** (chỉ thấy mục của team mình);
   - chọn *Còn cần / Thu hồi / Cần điều chỉnh*; *Thu hồi* và *Cần điều chỉnh* bắt buộc ghi lý do.
@@ -640,7 +643,7 @@ Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên
 |---|---|
 | **Tự động chặn (Teams)** | Một form chia 6 bước, có mục lục nhảy nhanh và nút **Lưu** luôn ở đáy: 1 · Kết nối Microsoft Graph (+ Kiểm tra kết nối) · 2 · Người được gửi lệnh · 3 · Lịch tự chặn & giới hạn (ngày thường / cuối tuần / ngày lễ, ngưỡng IP/giờ, chu kỳ đọc, ngưỡng lệnh cũ) · 4 · Whitelist · 5 · Trả lời vào group chat (webhook) · 6 · Cảnh báo & firewall đích |
 | **VPN & rà soát** | Firewall có VPN (chỉ đồng bộ các firewall này), ngưỡng "sắp hết hạn", Rule Group được đọc · rà soát định kỳ (tự mở hằng quý, hạn hoàn thành, nhắc trước hạn) |
-| **Email & thông báo** | Máy chủ SMTP (STARTTLS / SSL / không mã hóa, kiểm tra TLS, mật khẩu mã hóa, **Gửi thử**) · thông báo hạn VPN (email Infra, mốc nhắc, báo hằng tuần) · **cảnh báo cho Infra** (firewall mất kết nối, sửa group ngoài giờ — xem dưới) · đại diện team · hàng đợi email (**Chạy ngay**; thư lỗi tự thử lại, lùi dần tới 6 giờ, tối đa 8 lần) |
+| **Email & thông báo** | Máy chủ SMTP (STARTTLS / SSL / không mã hóa, kiểm tra TLS, mật khẩu mã hóa, **Kiểm tra kết nối** từng bước — kết nối, mã hoá, đăng nhập — với giá trị đang nhập mà không lưu, không gửi thư; đổi máy chủ / cổng / tài khoản thì nhập lại mật khẩu; **Gửi thử**) · thông báo hạn VPN (email Infra, mốc nhắc, báo hằng tuần) · **cảnh báo cho Infra** (firewall mất kết nối, sửa group ngoài giờ — xem dưới) · đại diện team · hàng đợi email (**Chạy ngay**; thư lỗi tự thử lại, lùi dần tới 6 giờ, tối đa 8 lần) |
 | **Giao diện** | Logo hiển thị (PNG / JPG / WebP / SVG, ≤ `LOGO_MAX_KB`) — trên thanh trên cùng, màn hình đăng nhập, header báo cáo |
 
 **Cảnh báo cho Infra** (gửi tới email Infra, độc lập với công tắc nhắc hạn VPN):
@@ -756,6 +759,7 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `hashchain_multiproc_test.py` | Chuỗi băm vẫn liền khi nhiều tiến trình / pod ghi cùng lúc (PostgreSQL) |
 | `audit_search_test.py` | Tìm Audit log trúng cả bản ghi cũ, `%` / `_` là ký tự thường, có index `action` |
 | `vpn_rules_perf_test.py` | Liên kết rule ↔ tài khoản VPN nhanh, kết quả giống thuật toán cũ |
+| `smtp_check_test.py` | Kiểm tra kết nối SMTP: từng bước, không lưu / không gửi thư, mật khẩu đã lưu không bị gửi tới máy chủ khác hoặc khi hạ bảo mật, audit mọi lần |
 | `alerts_test.py` | Cảnh báo firewall mất kết nối / hồi phục (ngưỡng, không trùng, giãn khi sai mật khẩu), drift ngoài giờ / trong giờ, con trỏ, không drift giả khi chen lệnh chặn |
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
 | `ui_smoke_test.py` | Playwright trên mọi tab: desktop, điện thoại 390px, tooltip, phân quyền giao diện · Tổng quan: mức nghiêm trọng, thẻ lỗi riêng lẻ, Back, không gọi chồng, Readonly không gọi outbox · link có tham số: áp bộ lọc, 1 request, giá trị xấu, XSS, Chặn nhanh không nhận tham số, giữ link qua SSO |
@@ -769,6 +773,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.5.1** | Rà soát VPN: **Gửi thử** email của group tới email quản trị để xem trước · SMTP: **Kiểm tra kết nối** từng bước (không lưu, không gửi thư, không dùng mật khẩu đã lưu cho máy chủ khác) · tên máy chủ SMTP sai dạng không còn gây lỗi 500 |
 | **2.5.0** | **Cảnh báo email cho Infra**: firewall mất kết nối XML API / kết nối lại (kiểm tra định kỳ `FW_HEALTH_MINUTES`), sửa `SCANPORT GROUP` trên WebAdmin **ngoài giờ hành chính** (phát hiện trong ~5 phút) · trạng thái firewall là dữ liệu sống · sửa lỗi drift giả khi lượt quét chen với lệnh chặn / bỏ chặn · hàng đợi email không gửi trùng giữa các pod |
 | **2.4.0** | **Link có tham số** `#tab?k=v` (Lịch sử thay đổi, Audit, IP Host Group, VPN), giữ link qua đăng nhập Microsoft · Tổng quan và kết quả chặn mở thẳng trang đã lọc · thoát thủ công xoá link khỏi thanh địa chỉ |
 | **2.3.0** | **Trang Tổng quan** cho IT Infrastructure Manager (Cần xử lý + thẻ từng module, bấm để mở tab), trang mặc định của quản trị viên · nút Back về đúng trang mặc định |

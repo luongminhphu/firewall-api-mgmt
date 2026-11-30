@@ -34,6 +34,16 @@ class SmtpIn(_In):
     from_name: str | None = None
 
 
+class SmtpCheckIn(_In):
+    host: str | None = None
+    port: int | None = None
+    security: Literal["none", "starttls", "ssl"] | None = None
+    verify_tls: bool | None = None
+    username: str | None = None
+    password: str | None = None
+    clear_password: bool | None = None
+
+
 class TestIn(_In):
     to: str
 
@@ -68,6 +78,27 @@ def smtp_get(db: Session = Depends(get_session), p: dict = Depends(admin)):
 def smtp_put(request: Request, payload: SmtpIn = Body(...), db: Session = Depends(get_session),
              p: dict = Depends(admin)):
     return smtp.update(db, payload.model_dump(), actor=p["user"], client_ip=client_ip_of(request))
+
+
+@router.post("/api/settings/smtp/check")
+def smtp_check(request: Request, payload: SmtpCheckIn = Body(...), db: Session = Depends(get_session),
+               p: dict = Depends(admin)):
+    """Kiểm tra từng bước kết nối với giá trị chưa lưu — không lưu cấu hình, không gửi thư."""
+    data = payload.model_dump()
+    target = f"{str(data.get('host') or '').strip()}:{data.get('port') or ''}"
+    try:
+        res = smtp.check(db, data)
+    except AppError as exc:
+        audit(db, action="smtp_check", fw=None, target=target[:200], result="error", message=str(exc.detail)[:300],
+              actor=p["user"], client_ip=client_ip_of(request))
+        db.commit()
+        raise
+    bad = next((s for s in res["steps"] if not s["ok"]), None)
+    audit(db, action="smtp_check", fw=None, target=f"{res['host']}:{res['port']}"[:200], result="error" if bad else "ok",
+          message=f"{bad['step']}: {bad['message']}" if bad else "Kiểm tra kết nối thành công",
+          actor=p["user"], client_ip=client_ip_of(request))
+    db.commit()
+    return res
 
 
 @router.post("/api/settings/smtp/test")

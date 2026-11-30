@@ -12,6 +12,7 @@ import json
 import re
 import smtplib
 import ssl
+import time
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate, make_msgid
 
@@ -76,8 +77,8 @@ def get(db: Session) -> dict:
     return out
 
 
-def update(db: Session, data: dict, *, actor: str, client_ip: str) -> dict:
-    cfg = _raw(db)
+def _merge_conn(cfg: dict, data: dict) -> dict:
+    """Kiểm hợp lệ + gộp thông số kết nối (host/port/security/verify_tls/username) vào cfg. Thuần: không mã hoá, không DB."""
     if data.get("host") is not None:
         host = str(data["host"]).strip()
         if host and not re.fullmatch(r"[A-Za-z0-9.-]{1,253}", host):
@@ -91,11 +92,17 @@ def update(db: Session, data: dict, *, actor: str, client_ip: str) -> dict:
         if data["security"] not in SECURITY:
             raise AppError(400, "Bảo mật kết nối chỉ nhận: none, starttls, ssl")
         cfg["security"] = data["security"]
-    for b in ("enabled", "verify_tls"):
-        if data.get(b) is not None:
-            cfg[b] = bool(data[b])
+    if data.get("verify_tls") is not None:
+        cfg["verify_tls"] = bool(data["verify_tls"])
     if data.get("username") is not None:
         cfg["username"] = str(data["username"]).strip()[:254]
+    return cfg
+
+
+def update(db: Session, data: dict, *, actor: str, client_ip: str) -> dict:
+    cfg = _merge_conn(_raw(db), data)
+    if data.get("enabled") is not None:
+        cfg["enabled"] = bool(data["enabled"])
     if data.get("from_addr") is not None:
         fa = str(data["from_addr"]).strip().lower()
         if fa and not valid_email(fa):
@@ -124,6 +131,14 @@ def update(db: Session, data: dict, *, actor: str, client_ip: str) -> dict:
           message=f"SMTP {cfg['host']}:{cfg['port']} ({cfg['security']}) · {'bật' if cfg['enabled'] else 'tắt'} gửi")
     db.commit()
     return get(db)
+
+
+def _ssl_ctx(verify_tls: bool) -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if not verify_tls:
+        ctx.check_hostname = False
+        ctx.verify_mode = ssl.CERT_NONE
+    return ctx
 
 
 def _clean_header(v: str) -> str:
@@ -157,10 +172,7 @@ def send(db: Session, to: list[str], subject: str, body: str,
     for name, data, mime in attachments or []:
         main, _, sub = mime.partition("/")
         msg.add_attachment(data, maintype=main, subtype=sub, filename=_clean_header(name))
-    ctx = ssl.create_default_context()
-    if not cfg["verify_tls"]:
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
+    ctx = _ssl_ctx(cfg["verify_tls"])
     t = settings.SMTP_TIMEOUT
     try:
         if cfg["security"] == "ssl":
@@ -185,5 +197,97 @@ def send(db: Session, to: list[str], subject: str, body: str,
         raise MailError(f"Máy chủ từ chối người nhận: {', '.join(exc.recipients)}") from exc
     except smtplib.SMTPException as exc:
         raise MailError(f"Lỗi SMTP: {str(exc)[:300]}") from exc
-    except (OSError, ssl.SSLError) as exc:
+    except (OSError, ssl.SSLError, ValueError) as exc:  # ValueError: tên máy chủ sai dạng (vd "a..b", nhãn > 63 ký tự)
         raise MailError(f"Không kết nối được {cfg['host']}:{cfg['port']} ({str(exc)[:200]})") from exc
+
+
+_CTRL = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _txt(v) -> str:
+    if isinstance(v, bytes):
+        v = v.decode(errors="replace")
+    return _CTRL.sub(" ", str(v)).strip()[:120]
+
+
+def _downgrade(cfg: dict, saved: dict) -> bool:
+    rank = {"none": 0, "starttls": 1, "ssl": 1}
+    return rank[cfg["security"]] < rank[saved["security"]] or (saved["verify_tls"] and not cfg["verify_tls"])
+
+
+def check(db: Session, data: dict) -> dict:
+    """Kiểm tra kết nối SMTP với giá trị chưa lưu: kết nối → EHLO → STARTTLS → đăng nhập → NOOP. KHÔNG lưu, KHÔNG gửi thư.
+
+    Mật khẩu đã lưu chỉ dùng khi đích trùng cấu hình đã lưu (host/port/tài khoản) và không hạ bảo mật — nếu không,
+    mật khẩu sẽ bị gửi tới máy chủ do người gọi chỉ định (Quy tắc 5)."""
+    saved = _raw(db)
+    cfg = _merge_conn(dict(saved), data)
+    host, port, user = cfg["host"], cfg["port"], cfg["username"]
+    if not host:
+        raise AppError(400, "Nhập máy chủ SMTP")
+    password, pw_blocked, pw_error = str(data.get("password") or ""), False, False
+    if user and not password and saved["password_enc"]:
+        same = (not data.get("clear_password") and host.lower() == saved["host"].lower() and port == saved["port"]
+                and user == saved["username"] and not _downgrade(cfg, saved))
+        if not same:
+            pw_blocked = True
+        else:
+            try:  # giải mã trước khi kết nối
+                password = decrypt(saved["password_enc"])
+            except (ValueError, MasterKeyMissing):
+                pw_error = True
+    db.rollback()  # đã đọc xong cấu hình: không giữ transaction DB trong lúc chờ mạng
+    steps: list[dict] = []
+    t0 = time.monotonic()
+
+    def step(name: str, ok: bool, msg: str = "") -> bool:
+        steps.append({"step": name, "ok": ok, "message": msg or ("Thành công" if ok else "Thất bại")})
+        return ok
+
+    def fail(name: str, exc: Exception) -> None:
+        code = getattr(exc, "smtp_code", None)
+        step(name, False, f"{'Mã %s: ' % code if code else ''}{_txt(getattr(exc, 'smtp_error', '') or exc)}")
+
+    conn = None
+    t = min(settings.SMTP_TIMEOUT, 10)
+    name = f"Kết nối {host}:{port}"
+    try:
+        ctx = _ssl_ctx(cfg["verify_tls"])
+        conn = (smtplib.SMTP_SSL(host, port, timeout=t, context=ctx) if cfg["security"] == "ssl"
+                else smtplib.SMTP(host, port, timeout=t))
+        step(name, True)
+        name = "Chào máy chủ (EHLO)"
+        conn.ehlo()
+        step(name, True)
+        if cfg["security"] == "starttls":
+            name = "Mã hoá STARTTLS"
+            conn.starttls(context=ctx)
+            conn.ehlo()
+            step(name, True)
+        if user:
+            name = f"Đăng nhập {_txt(user)}"
+            if pw_blocked:
+                step(name, False, "Nhập lại mật khẩu để kiểm tra máy chủ khác cấu hình đã lưu")
+            elif pw_error:
+                step(name, False, "Không giải mã được mật khẩu đã lưu — nhập lại mật khẩu")
+            else:
+                try:
+                    conn.login(user, password)
+                except smtplib.SMTPAuthenticationError as exc:
+                    step(name, False, f"Sai tài khoản hoặc mật khẩu (mã {exc.smtp_code})")
+                if steps[-1]["step"] != name:
+                    step(name, True)
+        if all(s["ok"] for s in steps):
+            name = "Máy chủ phản hồi (NOOP)"
+            code, _ = conn.noop()
+            step(name, code == 250, "" if code == 250 else f"Mã {code}")
+    except (smtplib.SMTPException, OSError, ssl.SSLError, ValueError) as exc:  # ValueError: tên máy chủ sai dạng
+        fail(name, exc)
+    finally:
+        if conn is not None:
+            try:
+                conn.quit()
+            except Exception:  # noqa: BLE001 - QUIT lỗi không quan trọng
+                pass
+    return {"ok": all(s["ok"] for s in steps), "steps": steps, "elapsed_ms": int((time.monotonic() - t0) * 1000),
+            "host": host, "port": port, "saved": False}

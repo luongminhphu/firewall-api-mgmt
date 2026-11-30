@@ -1012,7 +1012,9 @@ Ví dụ:
               <p id="smtp-msg" class="alert hidden" role="status"></p>
               <div class="row row--tight">
                 <button class="btn btn--primary" type="submit">Lưu SMTP</button>
+                <button class="btn" id="smtp-check" type="button" title="Thử kết nối, mã hoá và đăng nhập tới máy chủ SMTP bằng giá trị đang nhập — không lưu cấu hình, không gửi thư. Đổi máy chủ / cổng / tài khoản thì phải nhập lại mật khẩu.">Kiểm tra kết nối</button>
               </div>
+              <div id="smtp-check-result" class="alert hidden" role="status"></div>
               <div class="row row--tight smtp-test">
                 <label class="field"><span>Gửi thư thử tới</span><input id="smtp-test-to" type="email" placeholder="ban@hsc.com.vn" /></label>
                 <button class="btn" id="smtp-test" type="button">Gửi thử</button>

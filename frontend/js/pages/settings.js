@@ -427,6 +427,35 @@ $("#smtp-test").addEventListener("click", async () => {
   setBusy(btn, false, "Gửi thử");
 });
 
+$("#smtp-check").addEventListener("click", async () => {
+  const btn = $("#smtp-check");
+  const box = $("#smtp-check-result");
+  const body = {
+    host: $("#smtp-host").value.trim(),
+    port: Number($("#smtp-port").value || 25),
+    security: $("#smtp-security").value,
+    verify_tls: $("#smtp-verify").checked,
+    username: $("#smtp-user").value.trim(),
+    clear_password: $("#smtp-clear").checked,
+  };
+  if ($("#smtp-pass").value) body.password = $("#smtp-pass").value;
+  setBusy(btn, true, "Đang kiểm tra…");
+  try {
+    const r = await api("/api/settings/smtp/check", { method: "POST", body });
+    const bad = r.steps.find((x) => !x.ok);
+    const head = r.ok
+      ? `Kết nối SMTP hoạt động — ${r.steps.length} bước, ${r.elapsed_ms} ms`
+      : `Kiểm tra không thành công ở bước: ${bad ? bad.step : "?"}`;
+    box.className = `alert alert--${r.ok ? "ok" : "error"}`;
+    box.innerHTML = `<strong>${esc(head)}</strong><ul class="smtp-steps">${r.steps.map((x) =>
+      `<li>${x.ok ? "✓" : "✗"} <b>${esc(x.step)}</b> — ${esc(x.message)}</li>`).join("")}</ul>
+      <p class="muted tiny">Chưa lưu cấu hình — bấm Lưu SMTP nếu muốn dùng giá trị này.</p>`;
+  } catch (ex) {
+    say(box, ex.message, "error");
+  }
+  setBusy(btn, false, "Kiểm tra kết nối");
+});
+
 $("#nt-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const days = $("#nt-days").value.split(/[,\s]+/).filter(Boolean).map(Number);
