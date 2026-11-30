@@ -538,8 +538,12 @@ const confirmOk = async (page) => {
     await page.waitForSelector("#modal[open] #dm-body");
     chk("Email rà soát: tiêu đề ISO 27001 + nội dung A.5.18 + user của group",
       (await page.inputValue("#dm-subject")).includes("ISO 27001")
-      && (await page.inputValue("#dm-body")).includes("A.5.18")
-      && (await page.inputValue("#dm-body")).includes("chau.nb@hsc.com.vn"));
+      && (await page.inputValue("#dm-body")).includes("A.5.18"));
+    const mark = "[BẢNG TÀI KHOẢN VPN]";
+    chk("Email rà soát: có dòng gợi ý giữ chỗ bảng; body có dòng mark, không còn mục 'Quyền truy cập cần xác nhận'",
+      (await page.textContent("#dm-mark-hint")).includes(mark)
+      && (await page.inputValue("#dm-body")).includes(mark)
+      && !(await page.inputValue("#dm-body")).includes("Quyền truy cập cần xác nhận"));
     const attachLine = "Infra gửi kèm file Excel";
     chk("Email rà soát: có #dm-xlsx đang chọn + tên file .xlsx",
       (await page.isChecked("#dm-xlsx")) && /\.xlsx/.test(await page.textContent("#draft-form .mono")));
@@ -551,6 +555,16 @@ const confirmOk = async (page) => {
     chk("Email rà soát: bỏ chọn đính kèm gỡ câu nhắc file, chọn lại chèn đúng 1 lần trước 'Cách phản hồi:'",
       bodyOn.includes(attachLine) && !bodyOff.includes(attachLine)
       && bodyBack.split(attachLine).length === 2 && bodyBack.indexOf(attachLine) < bodyBack.indexOf("Cách phản hồi:"));
+    // Xoá dòng mark + bỏ chọn Excel → Gửi qua SMTP bị chặn, không mở hộp xác nhận
+    const withMark = await page.inputValue("#dm-body");
+    await page.fill("#dm-body", withMark.split("\n").filter((l) => l.trim() !== mark).join("\n"));
+    await page.uncheck("#dm-xlsx");
+    await page.click("#dm-send");
+    await page.waitForFunction(() => /không có danh sách tài khoản/.test(document.querySelector("#dm-msg").textContent));
+    chk("Email rà soát: thiếu dòng mark + không đính kèm → #dm-msg báo lỗi, không mở hộp xác nhận",
+      !(await page.$("#confirm-dialog[open]")));
+    await page.fill("#dm-body", withMark);
+    await page.check("#dm-xlsx");
     const [xdl] = await Promise.all([page.waitForEvent("download"), page.click("#dm-xlsx-dl")]);
     chk("Email rà soát: Tải xem trước → file .xlsx", xdl.suggestedFilename().endsWith(".xlsx"), xdl.suggestedFilename());
     await page.fill("#dm-body", (await page.inputValue("#dm-body")) + "\nGhi chú UI smoke");

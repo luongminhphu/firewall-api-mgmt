@@ -17,6 +17,7 @@ sys.path.insert(0, "backend")
 from app.core.db import SessionLocal  # noqa: E402
 from app.core.security import issue_token  # noqa: E402
 
+service_xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 B = "http://127.0.0.1:8090"
 c = httpx.Client(base_url=B, timeout=60)
 mk = httpx.Client(base_url="https://127.0.0.1:4460", verify=False, timeout=10)
@@ -126,11 +127,13 @@ try:
     chk("bản nháp: gửi đại diện, Cc Infra, tiêu đề nêu ISO 27001 + group + hạn",
         d["to"] == ["it.lead@hsc.com.vn"] and d["cc"] == ["infra@hsc.com.vn"] and "ISO 27001" in d["subject"]
         and "IT" in d["subject"] and camp["due_date"].split("-")[0] in d["subject"], d["subject"])
-    chk("nội dung: căn cứ A.5.18, danh sách user, quyền cần xác nhận, 3 lựa chọn, hạn",
-        "A.5.18" in body and "tham.nq@hsc.com.vn" in body and "HR.TEST1@hsc.com.vn" in body
-        and "Còn cần" in body and "Thu hồi" in body and "Cần điều chỉnh" in body and "THAM.NQ" in body, body[:400])
-    chk("thành viên không còn tài khoản trên firewall được chỉ ra",
-        "ghost@hsc.com.vn — không còn tài khoản trên firewall — nhờ anh/chị xác nhận" in body, body)
+    tt = d["table_text"]
+    chk("nội dung: căn cứ A.5.18, dòng giữ chỗ bảng, 2 lựa chọn, hạn; bảng chữ có user của group",
+        "A.5.18" in body and d["table_mark"] == "[BẢNG TÀI KHOẢN VPN]" and f"\n{d['table_mark']}\n" in body
+        and "tham.nq@hsc.com.vn" in tt and "HR.TEST1@hsc.com.vn" in tt and "Còn cần" in body and "Thu hồi" in body
+        and "Cần điều chỉnh" not in body and "Quyền truy cập cần xác nhận" not in body, body[:400])
+    chk("thành viên không còn tài khoản trên firewall được chỉ ra (1 dòng, firewall —)",
+        "ghost@hsc.com.vn — — · Không còn tài khoản trên firewall — nhờ xác nhận để Infra gỡ khỏi group" in tt, tt)
     chk("group không có → 404", c.get(f"/api/review/campaigns/{cid}/drafts/khong-co", headers=H).status_code == 404)
 
     edited = {"to": "it.lead@hsc.com.vn", "cc": ["infra@hsc.com.vn"],
@@ -140,6 +143,9 @@ try:
     chk("tải .eml: thư nháp Outlook (X-Unsent), người nhận đã lọc, nội dung đã sửa, không chèn được header",
         m is not None and m["X-Unsent"] == "1" and m["To"] == "it.lead@hsc.com.vn" and m["Cc"] == "infra@hsc.com.vn"
         and m["Bcc"] is None and "Ghi chú thêm của Infra." in m.get_body(preferencelist=("plain",)).get_content()
+        and "tham.nq@hsc.com.vn" in m.get_body(preferencelist=("plain",)).get_content()
+        and "[BẢNG TÀI KHOẢN VPN]" not in m.get_body(preferencelist=("plain",)).get_content()
+        and "<table" in m.get_body(preferencelist=("html",)).get_content()
         and "attachment" in r.headers.get("content-disposition", ""), r.text[:200])
     r = c.post(f"/api/review/campaigns/{cid}/drafts/it/eml", headers=H, json={**edited, "to": "khong-hop-le"})
     chk("người nhận sai định dạng → 400 nêu rõ địa chỉ", r.status_code == 400 and "khong-hop-le" in r.json()["detail"])
@@ -211,12 +217,13 @@ try:
     from app.core.models import ReviewItem
 
     def parts(raw_msg):
-        return [p for p in raw_msg.iter_attachments()]
+        return [p for p in raw_msg.walk() if p.get_filename()]
 
     chk("văn bản thư mới: nhẹ nhàng, đủ ý; không còn câu cũ",
         all(x in body for x in ("Chào anh/chị đại diện", "Nhờ anh/chị dành vài phút", "Cách phản hồi: phản hồi email này.",
-                                "Cảm ơn anh/chị đã hỗ trợ.", "1. Người dùng VPN của IT"))
-        and "Đề nghị anh/chị" not in body and "NGƯỜI DÙNG VPN CỦA" not in body)
+                                "Cảm ơn anh/chị đã hỗ trợ.", "[BẢNG TÀI KHOẢN VPN]"))
+        and "Đề nghị anh/chị" not in body and "Đã quyết định" not in body and "các quyền trên" not in body
+        and "các tài khoản trên" in d["attach_line"])
     chk("tiêu đề mới + dòng đính kèm trước 'Cách phản hồi' + Cách phản hồi mới + xlsx_name",
         "xác nhận quyền VPN trước" in d["subject"] and "quyền trước" not in d["subject"].replace("VPN trước", "")
         and f"{d['attach_line']}\nCách phản hồi: phản hồi email này.\n" in body and "#review" not in body
@@ -242,29 +249,82 @@ try:
         r.status_code == 200 and len(att) == 1 and att[0].get_filename().endswith(".xlsx")
         and msg["Reply-To"] == "infra@hsc.com.vn", (r.text[:200], [a.get_filename() for a in att]))
     wb = openpyxl.load_workbook(io.BytesIO(att[0].get_content()))
-    ws, w2 = wb["Quyền cần xác nhận"], wb["Người dùng VPN"]
-    hdr = next(r_[0].row for r_ in ws.iter_rows() if r_[0].value == "Mã mục")
+    ws = wb.active
+    hdr = next(r_[0].row for r_ in ws.iter_rows() if r_[0].value == "STT")
     data_rows = [r_ for r_ in ws.iter_rows(min_row=hdr + 1) if r_[0].value is not None]
-    chk("xlsx: sheet đúng tên, số dòng = số mục, Mã mục = id thật",
-        wb.sheetnames == ["Quyền cần xác nhận", "Người dùng VPN"] and len(data_rows) == len(item_ids)
-        and sorted(r_[0].value for r_ in data_rows) == sorted(item_ids), (len(data_rows), item_ids))
+    n_tt = len([x for x in tt.split("\n") if x.startswith("   - ")])
+    chk("xlsx: 1 sheet đúng tên, số dòng = số dòng tài khoản của thư, có dòng ghost",
+        wb.sheetnames == ["Tài khoản VPN cần xác nhận"] and len(data_rows) == n_tt
+        and any(r_[1].value == "ghost@hsc.com.vn" and "Không còn" in (r_[6].value or "") for r_ in data_rows),
+        (wb.sheetnames, len(data_rows), n_tt))
     dvs = ws.data_validations.dataValidation
-    chk("xlsx: Data Validation danh sách 3 giá trị trên cột Quyết định",
-        len(dvs) == 1 and dvs[0].formula1 == '"Còn cần,Thu hồi,Cần điều chỉnh"' and dvs[0].allow_blank
-        and "J" in str(dvs[0].sqref), [d_.formula1 for d_ in dvs])
-    chk("xlsx: sheet bảo vệ, cột Quyết định + Ghi chú mở khoá, cột khác khoá",
-        ws.protection.sheet and all(not r_[9].protection.locked and not r_[10].protection.locked
-                                    and r_[0].protection.locked for r_ in data_rows))
-    done = next(r_ for r_ in data_rows if r_[0].value == ctl_id)
-    chk("xlsx: mục đã quyết định điền sẵn nhãn + ghi chú", done[9].value == "Thu hồi" and done[10].value == "nghỉ việc",
-        (done[9].value, done[10].value))
-    eq = next(r_ for r_ in data_rows if r_[0].value == rule_its[0].id)
-    chk("xlsx: tên bắt đầu '=' là chuỗi (không thành công thức); \\x0b bị lọc", eq[2].data_type == "s"
-        and eq[2].value.startswith("="), (eq[2].data_type, eq[2].value))
-    chk("xlsx: ký tự điều khiển bị lọc, không 500", done[2].value == "rulectl", done[2].value)
-    chk("xlsx: sheet người dùng đúng số user như thư text",
-        w2.max_row - 1 == len(d["body"].split("2. Quyền truy cập")[0].split("\n   - ")) - 1
-        and any(r_[0].value == "ghost@hsc.com.vn" and "Không còn" in (r_[5].value or "") for r_ in w2.iter_rows(min_row=2)))
+    chk("xlsx: Data Validation 'Còn cần,Thu hồi' trên cột Quyết định (H)",
+        len(dvs) == 1 and dvs[0].formula1 == '"Còn cần,Thu hồi"' and dvs[0].allow_blank
+        and "H" in str(dvs[0].sqref), [d_.formula1 for d_ in dvs])
+    chk("xlsx: sheet bảo vệ, 2 cột cuối mở khoá (nền vàng), cột khác khoá",
+        ws.protection.sheet and all(not r_[7].protection.locked and not r_[8].protection.locked
+                                    and r_[0].protection.locked and r_[1].protection.locked for r_ in data_rows)
+        and ws.cell(row=hdr + 1, column=8).fill.fgColor.rgb.endswith("FFF4CC") and ws.freeze_panes == f"A{hdr + 1}"
+        and ws.auto_filter.ref.startswith(f"A{hdr}:I"))
+    # ------------------------------------------------------------ thư HTML (multipart/alternative)
+    h_msg = email.message_from_string(ms[-1]["data"], policy=email.policy.default)
+    chk("gửi thử: cây MIME mixed[alternative[text/plain, text/html], xlsx]",
+        h_msg.get_content_type() == "multipart/mixed"
+        and [p.get_content_type() for p in h_msg.iter_parts()][1:] == [service_xlsx_mime]
+        and [p.get_content_type() for p in list(h_msg.iter_parts())[0].iter_parts()] == ["text/plain", "text/html"],
+        [p.get_content_type() for p in h_msg.walk()])
+    plain, html_ = (h_msg.get_body(preferencelist=(k,)).get_content() for k in ("plain", "html"))
+    chk("gửi thử: text không còn TABLE_MARK, có tài khoản; khối gửi thử ở đầu cả text và HTML",
+        "[BẢNG TÀI KHOẢN VPN]" not in plain and "tham.nq@hsc.com.vn" in plain and plain.startswith("THƯ GỬI THỬ")
+        and "THƯ GỬI THỬ" in html_[:400])
+    chk("gửi thử: HTML có <table, số <tr> = 1 + số dòng tài khoản, mọi dòng tài khoản đều có trong HTML",
+        "<table" in html_ and html_.count("<tr>") == 1 + n_tt and "#00468C" in html_ and "ghost@hsc.com.vn" in html_
+        and "Segoe UI" in html_, (html_.count("<tr>"), n_tt))
+    # tên hiển thị chứa HTML phải bị escape (chống HTML injection)
+    from app.core.models import VpnAccount
+    with SessionLocal() as db:
+        va = db.query(VpnAccount).filter(VpnAccount.username_key == "tham.nq@hsc.com.vn").first()
+        old_dn = va.display_name
+        va.display_name = "<script>alert(1)</script>"
+        db.commit()
+    r = c.post(T, headers=H, json={**edited, "test_to": "infra.test@hsc.com.vn"})
+    time.sleep(0.5)
+    html_x = email.message_from_string(mails()[-1]["data"], policy=email.policy.default).get_body(
+        preferencelist=("html",)).get_content()
+    chk("tên hiển thị có <script> được escape trong HTML", r.status_code == 200 and "&lt;script&gt;" in html_x
+        and "<script" not in html_x, r.text[:200])
+    with SessionLocal() as db:
+        db.query(VpnAccount).filter(VpnAccount.username_key == "tham.nq@hsc.com.vn").update({"display_name": old_dn})
+        db.commit()
+    # dòng giữ chỗ thụt lề / có khoảng trắng thừa vẫn được thay; xoá dòng → không chèn bảng
+    ind = {**edited, "test_to": "infra.test@hsc.com.vn", "body": body.replace("\n[BẢNG TÀI KHOẢN VPN]\n",
+                                                                               "\n   [BẢNG TÀI KHOẢN VPN]  \n")}
+    c.post(T, headers=H, json=ind)
+    time.sleep(0.5)
+    mi = email.message_from_string(mails()[-1]["data"], policy=email.policy.default)
+    chk("dòng giữ chỗ thụt lề vẫn được thay bằng bảng (text + HTML)",
+        "[BẢNG TÀI KHOẢN VPN]" not in mi.get_body(preferencelist=("plain",)).get_content()
+        and "<table" in mi.get_body(preferencelist=("html",)).get_content())
+    nomark = {**edited, "test_to": "infra.test@hsc.com.vn", "body": body.replace("[BẢNG TÀI KHOẢN VPN]", "")}
+    c.post(T, headers=H, json=nomark)
+    time.sleep(0.5)
+    mn = email.message_from_string(mails()[-1]["data"], policy=email.policy.default)
+    chk("xoá dòng giữ chỗ: HTML không có <table; /test vẫn gửi được",
+        "<table" not in mn.get_body(preferencelist=("html",)).get_content())
+    r = c.post(f"/api/review/campaigns/{cid}/drafts/it/send", headers=H, json={**nomark, "attach_xlsx": False})
+    r2 = c.post(f"/api/review/campaigns/{cid}/drafts/it/eml", headers=H, json={**nomark, "attach_xlsx": False})
+    r3 = c.post(f"/api/review/campaigns/{cid}/drafts/it/eml", headers=H, json=nomark)
+    chk("/send, /eml thiếu dòng giữ chỗ và không đính kèm Excel → 400; có đính kèm thì cho phép",
+        r.status_code == 400 and "Thư không có danh sách tài khoản" in r.json()["detail"] and r2.status_code == 400
+        and r3.status_code == 200, (r.text[:200], r2.status_code, r3.status_code))
+    # thư thử SMTP và các email khác vẫn text/plain
+    n0 = len(mails())
+    c.post("/api/settings/smtp/test", headers=H, json={"to": "infra.test@hsc.com.vn"})
+    time.sleep(0.5)
+    ms2 = mails()
+    chk("thư thử SMTP vẫn text/plain, không có phần HTML",
+        len(ms2) > n0 and email.message_from_string(ms2[-1]["data"], policy=email.policy.default).get_content_type()
+        == "text/plain", [m_["data"][:80] for m_ in ms2[n0:]])
     r = c.post(T, headers=H, json={**edited, "test_to": "infra.test@hsc.com.vn", "attach_xlsx": False})
     time.sleep(0.5)
     msg = email.message_from_string(mails()[-1]["data"], policy=email.policy.default)
@@ -272,9 +332,13 @@ try:
     r = c.post(f"/api/review/campaigns/{cid}/drafts/it/eml", headers=H, json=edited)
     m = email.message_from_bytes(r.content, policy=email.policy.default)
     chk(".eml có attachment .xlsx + Reply-To", r.status_code == 200 and len(parts(m)) == 1
-        and parts(m)[0].get_filename().endswith(".xlsx") and m["Reply-To"] == "infra@hsc.com.vn")
+        and parts(m)[0].get_filename().endswith(".xlsx") and m["Reply-To"] == "infra@hsc.com.vn"
+        and m.get_content_type() == "multipart/mixed"
+        and [p.get_content_type() for p in list(m.iter_parts())[0].iter_parts()] == ["text/plain", "text/html"])
     r = c.post(f"/api/review/campaigns/{cid}/drafts/it/eml", headers=H, json={**edited, "attach_xlsx": False})
-    chk(".eml attach_xlsx=false không có attachment", parts(email.message_from_bytes(r.content, policy=email.policy.default)) == [])
+    me = email.message_from_bytes(r.content, policy=email.policy.default)
+    chk(".eml attach_xlsx=false không có attachment, vẫn có HTML", parts(me) == []
+        and me.get_content_type() == "multipart/alternative" and "<table" in me.get_body(preferencelist=("html",)).get_content())
     r = c.post(f"/api/review/campaigns/{cid}/drafts/it/send", headers=H, json=edited)
     cm = (c.get(f"/api/review/campaigns/{cid}/drafts", headers=H).json()["drafts"])
     det = next(x for x in cm if x["scope"] == "it")["sent"]["detail"]
@@ -289,6 +353,19 @@ try:
         and c.get(f"/api/review/campaigns/{cid}/drafts/it/xlsx", headers=R).status_code == 403)
     chk("GET /xlsx group không có → 404", c.get(f"/api/review/campaigns/{cid}/drafts/khong-co/xlsx", headers=H).status_code == 404)
     chk("chuỗi băm rà soát vẫn toàn vẹn sau khi gửi kèm file", c.get("/api/review/verify", headers=V).json()["ok"])
+    # tài khoản có trên 2 firewall → 2 dòng (bảng chữ, Excel), không gộp
+    n_before = len([x for x in c.get(f"/api/review/campaigns/{cid}/drafts/it", headers=H).json()["table_text"].split("\n")
+                    if "tham.nq@hsc.com.vn" in x.lower()])
+    fid2 = c.post("/api/firewalls", headers=H, json={"name": "FW-VPN2", "host": "127.0.0.1", "port": 4460,
+                                                     "username": "apiadmin", "password": "Sophos@123"}).json()["id"]
+    c.post("/api/vpn/sync", headers=H, json={"firewall_ids": [fid2]})
+    d2 = c.get(f"/api/review/campaigns/{cid}/drafts/it", headers=H).json()
+    tl = [x for x in d2["table_text"].split("\n") if "tham.nq@hsc.com.vn" in x.lower()]
+    _, xb = __import__("app.modules.review.service", fromlist=["x"]).draft_xlsx(SessionLocal(), cid, "it")
+    xr = [r_ for r_ in openpyxl.load_workbook(io.BytesIO(xb)).active.iter_rows(min_row=9)
+          if (r_[1].value or "").lower() == "tham.nq@hsc.com.vn"]
+    chk("tài khoản trên 2 firewall → 2 dòng (bảng chữ + Excel), thứ tự theo firewall",
+        n_before == 1 and len(tl) == 2 and "FW-VPN " in tl[0] + " " and "FW-VPN2" in tl[1] and len(xr) == 2, (tl, len(xr)))
 finally:
     smtp_proc.terminate()
 

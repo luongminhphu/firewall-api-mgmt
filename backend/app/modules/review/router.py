@@ -216,6 +216,15 @@ def _reply_to(db: Session) -> list[str]:
     return [e for e in (planner.get_cfg(db).get("infra_emails") or []) if smtp.valid_email(e)]
 
 
+def _render(db: Session, cid: int, scope: str, body: str) -> tuple[str, str, bool]:
+    return service.render_body(body, service.draft_data(db, cid, scope.lower())["accounts"])
+
+
+def _need_list(has_table: bool, payload: DraftIn) -> None:
+    if not has_table and not payload.attach_xlsx:
+        raise AppError(400, f"Thư không có danh sách tài khoản: giữ dòng {service.TABLE_MARK} hoặc đính kèm file Excel")
+
+
 def _draft_in(payload: DraftIn) -> tuple[list[str], list[str]]:
     to, cc = smtp.parse_emails(payload.to or []), smtp.parse_emails(payload.cc or [])
     if not to:
@@ -229,8 +238,10 @@ def review_draft_eml(cid: int, scope: str, payload: DraftIn = Body(...), db: Ses
     camp = _camp(db, cid)
     to, cc = _draft_in(payload)
     att = _attach(db, cid, scope, payload)
-    data = service.draft_eml(to, cc, payload.subject, payload.body, [(*att, service.XLSX_MIME)] if att else None,
-                             _reply_to(db))
+    text, html, has_table = _render(db, cid, scope, payload.body)
+    _need_list(has_table, payload)
+    data = service.draft_eml(to, cc, payload.subject, text, [(*att, service.XLSX_MIME)] if att else None,
+                             _reply_to(db), html_body=html)
     service.record_mail(db, cid, scope.lower(), "mail_eml", to, cc, actor=p["user"], attached=att)
     name = service._filename(camp.period_key, scope)
     return Response(data, media_type="message/rfc822",
@@ -244,9 +255,11 @@ def review_draft_send(cid: int, scope: str, request: Request, payload: DraftIn =
     to, cc = _draft_in(payload)
     ip = client_ip_of(request)
     att = _attach(db, cid, scope, payload)
+    text, html, has_table = _render(db, cid, scope, payload.body)
+    _need_list(has_table, payload)
     try:
-        smtp.send(db, to, " ".join(payload.subject.split()), payload.body, cc=cc,  # tiêu đề sửa tay: gộp xuống dòng
-                  attachments=[(*att, service.XLSX_MIME)] if att else None, reply_to=_reply_to(db))
+        smtp.send(db, to, " ".join(payload.subject.split()), text, cc=cc,  # tiêu đề sửa tay: gộp xuống dòng
+                  attachments=[(*att, service.XLSX_MIME)] if att else None, reply_to=_reply_to(db), html=html)
     except smtp.MailError as exc:
         audit(db, action="review", fw=None, target=camp.period_key, result="error", actor=p["user"], client_ip=ip,
               message=f"Gửi email rà soát {scope} không thành công: {exc}")
@@ -277,8 +290,9 @@ def review_draft_test(cid: int, scope: str, request: Request, payload: DraftTest
             f"Khi gửi thật: Tới: {', '.join(to) or '(chưa có)'} · Cc: {', '.join(cc) or '(không)'}\n----\n\n")
     dest = ", ".join(test_to)
     att = _attach(db, cid, scope, payload)
+    text, html, _ = _render(db, cid, scope, head + payload.body)  # khối gửi thử nằm đầu cả text lẫn HTML
     try:
-        smtp.send(db, test_to, subject, head + payload.body, reply_to=_reply_to(db),
+        smtp.send(db, test_to, subject, text, reply_to=_reply_to(db), html=html,
                   attachments=[(*att, service.XLSX_MIME)] if att else None)  # không cc, không record_mail (không vào chuỗi bằng chứng)
     except smtp.MailError as exc:
         audit(db, action="review", fw=None, target=camp.period_key, result="error", actor=p["user"], client_ip=ip,

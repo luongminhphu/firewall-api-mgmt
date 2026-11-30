@@ -29,3 +29,6 @@
 - Gate 1: 3 Major (C-01..C-03) + Minor, Accepted. Người dùng: đổi tiêu đề (C-07).
 - T-02 (Sonnet), Gate 2: C-10 Major (tên file có dấu) + C-11 — Opus sửa; T-03 tài liệu 2.6.0.
 - 2026-11-30 Người dùng: đổi tên app SOC Rapid Block → FW Management → Firewall Management (2 dòng cân đối cạnh logo). Bỏ qua Gate 1 (đổi chữ đơn giản). Opus thay chữ trong backend/frontend; giữ nhãn type file bằng chứng Teams, tên repo/image/k8s, tài liệu lịch sử.
+- 2026-11-30 Vòng 7 (email rà soát theo tài khoản, bảng HTML): người dùng chọn HTML + Email/Excel theo tài khoản. Nhánh từ main ddf0da9. PLAN.
+- Gate 1: 4 Major (C-01..C-04) + Minor, Accepted.
+- T-01, T-02 (Sonnet); Gate 2: C-08 (tài liệu), C-09 (Opus sửa mark). T-03 tài liệu 2.6.1.
