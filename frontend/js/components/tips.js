@@ -64,6 +64,7 @@ const HELP = {
   "rs-auto": "Tự mở đợt rà soát trong 15 ngày đầu mỗi quý (khi đã có dữ liệu VPN). Quản trị viên vẫn mở tay được ở tab Rà soát.",
   "rs-due": "Số ngày đại diện group có để xác nhận từ lúc mở đợt (mặc định 14).",
   "rs-remind": "Còn ≤ số ngày này tới hạn thì email nhắc các mục chưa quyết định.",
+  "rs-cc": "Các địa chỉ này tự có trong ô Cc của mọi email rà soát gửi đại diện team (cùng email Infra). Vẫn sửa được trong hộp soạn trước khi gửi.",
 
   // ---------------------------------------------------------------- SMTP / thông báo
   "smtp-enabled": "Bật để app thật sự gửi email. Tắt thì thư vẫn xếp hàng và gửi khi bật lại.",

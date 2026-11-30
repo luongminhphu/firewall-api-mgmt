@@ -804,3 +804,11 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   người dùng → Excel thay font); màu HSC; viền mảnh, nền xen kẽ; cấu hình in ngang vừa 1 trang, lặp header.
 - Bỏ cột Tên hiển thị và Firewall theo yêu cầu chủ sản phẩm → gộp một dòng / tài khoản (`_merge_accounts`: hợp loại VPN, nối trạng thái khác nhau).
   Bảng HTML trong email vẫn giữ hai cột này.
+
+## 30. Bảng email theo tài khoản, Cc team Security (v2.6.3, 30/11/2026)
+
+- Bảng tài khoản trong email rà soát (chữ + HTML) dùng `_merge_accounts` như Excel: một dòng / tài khoản, cột STT · Tài khoản · Loại VPN · Trạng thái · Ghi chú.
+- Cấu hình rà soát thêm `security_cc` (tối đa 10 địa chỉ, `parse_emails`); `draft_data` đặt Cc = email Infra (trừ phạm vi Infra) + team Security, bỏ trùng và bỏ
+  địa chỉ đã ở To. Người gửi vẫn sửa được Cc trong hộp soạn.
+
+- Test: `tests/run_e2e.sh` chờ app và mock tắt hẳn khi kết thúc (trước đây chỉ kill) — app cũ còn chạy luồng nền từng ghi vào DB của bộ test kế tiếp (cùng `/tmp/sb_t.db`), gây drift giả chập chờn trong `e2e_changelog_test` khi chạy `run_all.sh`.

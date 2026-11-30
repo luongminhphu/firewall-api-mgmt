@@ -21,7 +21,9 @@ export DATABASE_URL=${E2E_DATABASE_URL:-sqlite:////tmp/sb_t.db} MASTER_KEY=01234
   FW_HEALTH_MINUTES=${FW_HEALTH_MINUTES:-0}
 (cd backend && exec python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8090 >/tmp/app_t.log 2>&1) &
 APP=$!
-trap 'kill $MOCK $GRAPH $APP 2>/dev/null' EXIT
+# chờ app + mock tắt HẲN (uvicorn đóng cổng trước khi luồng nền dừng): bộ test sau tạo lại /tmp/sb_t.db cùng đường dẫn,
+# app cũ còn sống có thể ghi vào DB mới (vd drift giả trong e2e_changelog_test khi chạy run_all.sh)
+trap 'kill $MOCK $GRAPH $APP 2>/dev/null; wait $MOCK $GRAPH $APP 2>/dev/null' EXIT
 for i in $(seq 1 30); do curl -s localhost:8090/api/health >/dev/null && break; sleep 0.5; done
 for i in $(seq 1 30); do curl -s localhost:4470/_calls >/dev/null && break; sleep 0.5; done
 PYTHONPATH=backend python3 "${1:-tests/e2e_changelog_test.py}"

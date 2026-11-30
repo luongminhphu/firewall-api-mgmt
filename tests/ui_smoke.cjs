@@ -234,6 +234,17 @@ const confirmOk = async (page) => {
     await page.waitForFunction(() => document.querySelector("#vs-days").value !== "");
     chk("Cài đặt VPN: phạm vi firewall là lựa chọn tường minh 'Tất cả firewall đang bật' (ô firewall bị khóa)",
       await page.isChecked("#vs-scope-all") && (await page.$$("#vs-fws input:disabled")).length > 0);
+    chk("Cài đặt rà soát: có ô Email team Security (Cc)", await visible(page, "#rs-cc"));
+    await page.fill("#rs-cc", "sec@hsc.com.vn\nit.sec@hsc.com.vn");
+    await page.click('#rs-form button[type="submit"]');
+    await page.waitForSelector("#rs-msg.alert--ok, #rs-msg.alert--success, #rs-msg:not(.hidden)");
+    await page.reload();
+    await page.waitForSelector("#panel-settings.is-active");
+    await page.waitForFunction(() => document.querySelector("#rs-cc").value !== "");
+    chk("Cài đặt rà soát: Cc Security giữ sau khi tải lại", (await page.inputValue("#rs-cc")) === "sec@hsc.com.vn\nit.sec@hsc.com.vn");
+    await page.fill("#rs-cc", "");
+    await page.click('#rs-form button[type="submit"]');
+    await page.waitForFunction(() => document.querySelector("#rs-msg").textContent.includes("Đã lưu"));
     await page.check("#vs-scope-pick");
     await page.click('#vs-form button[type="submit"]');
     await page.waitForSelector("#vs-msg.alert--error");

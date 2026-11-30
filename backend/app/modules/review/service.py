@@ -25,13 +25,14 @@ from ...core.models import (
     AppSetting, Firewall, ReviewCampaign, ReviewDecision, ReviewItem, VpnAccount, VpnRule, VpnTeamContact,
 )
 from ..notify import outbox, planner
+from ..notify.smtp import parse_emails
 from ..vpn import expiry
 from ..vpn import rules as vpn_rules
 from ..vpn import settings as vpn_settings
 
 log = logging.getLogger("review")
 SETTINGS_KEY = "review.settings"
-DEFAULTS = {"auto_quarterly": True, "due_days": 14, "remind_days": 3}
+DEFAULTS = {"auto_quarterly": True, "due_days": 14, "remind_days": 3, "security_cc": []}
 DECISIONS = {"keep": "Còn cần", "revoke": "Thu hồi", "change": "Cần điều chỉnh"}
 LABELS = {**DECISIONS, "pending": "Chưa quyết định", "no_response": "Không phản hồi"}
 AUTO_OPEN_WINDOW_DAYS = 15  # chỉ tự mở trong 15 ngày đầu quý (triển khai giữa quý không tự mở bất ngờ)
@@ -71,11 +72,19 @@ def update_settings(db: Session, data: dict, *, actor: str, client_ip: str) -> d
             if not isinstance(data[k], int) or not lo <= data[k] <= hi:
                 raise AppError(400, f"{k} phải từ {lo} đến {hi} ngày")
             cfg[k] = data[k]
+    if data.get("security_cc") is not None:
+        try:
+            cc = parse_emails(data["security_cc"])
+        except AppError as e:
+            raise AppError(400, "Email team Security không hợp lệ: " + e.detail.split(": ", 1)[-1]) from None
+        if len(cc) > 10:
+            raise AppError(400, "Email team Security tối đa 10 địa chỉ")
+        cfg["security_cc"] = cc
     row = db.get(AppSetting, SETTINGS_KEY) or AppSetting(key=SETTINGS_KEY)
     row.value, row.updated_by, row.updated_at = json.dumps(cfg), actor, _now()
     db.merge(row)
     audit(db, action="settings_cud", fw=None, target="review", result="ok", actor=actor, client_ip=client_ip,
-          message=f"Rà soát {'tự mở hằng quý' if cfg['auto_quarterly'] else 'mở tay'} · hạn {cfg['due_days']} ngày")
+          message=f"Rà soát {'tự mở hằng quý' if cfg['auto_quarterly'] else 'mở tay'} · hạn {cfg['due_days']} ngày · Cc Security {len(cfg['security_cc'])} địa chỉ")
     db.commit()
     return cfg
 
@@ -422,7 +431,10 @@ def draft_data(db: Session, cid: int, scope: str) -> dict:
         raise AppError(404, f"Không có group '{scope}'")
     name = "Infra" if scope == "infra" else c.team
     to = infra if scope == "infra" else [e for e in c.emails.split(",") if e]
-    cc = [] if scope == "infra" else [e for e in infra if e not in to]
+    cc: list[str] = []
+    for e in ([] if scope == "infra" else infra) + get_settings(db)["security_cc"]:
+        if e.lower() not in {x.lower() for x in to + cc}:
+            cc.append(e)
     its = items(db, cid, scopes={scope})
     rules = [i for i in its if i["kind"] == "rule"]
     orphans = [i for i in its if i["kind"] == "orphan_account"]
@@ -459,13 +471,12 @@ def draft_data(db: Session, cid: int, scope: str) -> dict:
 
 
 def table_text(accounts: list[dict]) -> str:
-    """Bảng chữ: mỗi (tài khoản, firewall) một dòng."""
+    """Bảng chữ: một dòng / tài khoản (gộp firewall như file Excel)."""
     if not accounts:
         return "   " + EMPTY_TABLE
     out = []
-    for a in accounts:
-        bits = [x for x in (a["display"], a["firewall"], a["vpn"], f"trạng thái {a['status']}" if a["status"] else "",
-                            a["note"]) if x]
+    for a in _merge_accounts(accounts):
+        bits = [x for x in (a["vpn"], f"trạng thái {a['status']}" if a["status"] else "", a["note"]) if x]
         out.append(f"   - {a['username']}" + (f" — {' · '.join(bits)}" if bits else ""))
     return "\n".join(out)
 
@@ -477,10 +488,10 @@ def table_html(accounts: list[dict]) -> str:
     font = "font-family:Segoe UI,Arial,sans-serif;font-size:13px"
     th = f'style="background:#00468C;color:#FFFFFF;border:1px solid #E0E0E0;padding:6px;text-align:left;{font}"'
     td = f'style="border:1px solid #E0E0E0;padding:6px;{font}"'
-    heads = ["STT", "Tài khoản", "Tên hiển thị", "Firewall", "Loại VPN", "Trạng thái", "Ghi chú"]
+    heads = ["STT", "Tài khoản", "Loại VPN", "Trạng thái", "Ghi chú"]  # bỏ Tên hiển thị, Firewall (như file Excel)
     rows = ["<tr>" + "".join(f'<th bgcolor="#00468C" {th}>{h}</th>' for h in heads) + "</tr>"]
-    for n, a in enumerate(accounts, 1):
-        cells = [str(n), a["username"], a["display"], a["firewall"], a["vpn"], a["status"], a["note"]]
+    for n, a in enumerate(_merge_accounts(accounts), 1):
+        cells = [str(n), a["username"], a["vpn"], a["status"], a["note"]]
         rows.append("<tr>" + "".join(f"<td {td}>{html.escape(v)}</td>" for v in cells) + "</tr>")
     return ('<table cellspacing="0" cellpadding="0" style="border-collapse:collapse">' + "".join(rows) + "</table>")
 

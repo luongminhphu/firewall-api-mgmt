@@ -134,7 +134,7 @@ try:
         and "tham.nq@hsc.com.vn" in tt and "HR.TEST1@hsc.com.vn" in tt and "Còn cần" in body and "Thu hồi" in body
         and "Cần điều chỉnh" not in body and "Quyền truy cập cần xác nhận" not in body, body[:400])
     chk("thành viên không còn tài khoản trên firewall được chỉ ra (1 dòng, firewall —)",
-        "ghost@hsc.com.vn — — · Không còn tài khoản trên firewall — nhờ xác nhận để Infra gỡ khỏi group" in tt, tt)
+        "ghost@hsc.com.vn — Không còn tài khoản trên firewall — nhờ xác nhận để Infra gỡ khỏi group" in tt, tt)
     chk("group không có → 404", c.get(f"/api/review/campaigns/{cid}/drafts/khong-co", headers=H).status_code == 404)
 
     edited = {"to": "it.lead@hsc.com.vn", "cc": ["infra@hsc.com.vn"],
@@ -296,17 +296,17 @@ try:
     from app.core.models import VpnAccount
     with SessionLocal() as db:
         va = db.query(VpnAccount).filter(VpnAccount.username_key == "tham.nq@hsc.com.vn").first()
-        old_dn = va.display_name
-        va.display_name = "<script>alert(1)</script>"
+        old_dn = va.status  # cột Tên hiển thị đã bỏ khỏi bảng → thử escape qua cột Trạng thái
+        va.status = "<script>alert(1)</script>"
         db.commit()
     r = c.post(T, headers=H, json={**edited, "test_to": "infra.test@hsc.com.vn"})
     time.sleep(0.5)
     html_x = email.message_from_string(mails()[-1]["data"], policy=email.policy.default).get_body(
         preferencelist=("html",)).get_content()
-    chk("tên hiển thị có <script> được escape trong HTML", r.status_code == 200 and "&lt;script&gt;" in html_x
+    chk("giá trị có <script> (trạng thái) được escape trong HTML", r.status_code == 200 and "&lt;script&gt;" in html_x
         and "<script" not in html_x, r.text[:200])
     with SessionLocal() as db:
-        db.query(VpnAccount).filter(VpnAccount.username_key == "tham.nq@hsc.com.vn").update({"display_name": old_dn})
+        db.query(VpnAccount).filter(VpnAccount.username_key == "tham.nq@hsc.com.vn").update({"status": old_dn})
         db.commit()
     # dòng giữ chỗ thụt lề / có khoảng trắng thừa vẫn được thay; xoá dòng → không chèn bảng
     ind = {**edited, "test_to": "infra.test@hsc.com.vn", "body": body.replace("\n[BẢNG TÀI KHOẢN VPN]\n",
@@ -365,7 +365,7 @@ try:
         and c.get(f"/api/review/campaigns/{cid}/drafts/it/xlsx", headers=R).status_code == 403)
     chk("GET /xlsx group không có → 404", c.get(f"/api/review/campaigns/{cid}/drafts/khong-co/xlsx", headers=H).status_code == 404)
     chk("chuỗi băm rà soát vẫn toàn vẹn sau khi gửi kèm file", c.get("/api/review/verify", headers=V).json()["ok"])
-    # tài khoản có trên 2 firewall → 2 dòng (bảng chữ, Excel), không gộp
+    # tài khoản có trên 2 firewall → gộp 1 dòng (bảng email và Excel)
     n_before = len([x for x in c.get(f"/api/review/campaigns/{cid}/drafts/it", headers=H).json()["table_text"].split("\n")
                     if "tham.nq@hsc.com.vn" in x.lower()])
     fid2 = c.post("/api/firewalls", headers=H, json={"name": "FW-VPN2", "host": "127.0.0.1", "port": 4460,
@@ -389,8 +389,25 @@ try:
         rsvc.draft_data = _dd
     chk("xlsx: tên tài khoản bắt đầu '=' vẫn là chuỗi (không thành công thức)",
         xe["B12"].data_type == "s" and xe["B12"].value.startswith("="), (xe["B12"].data_type, xe["B12"].value))
-    chk("tài khoản trên 2 firewall → 2 dòng bảng chữ, 1 dòng Excel (gộp firewall)",
-        n_before == 1 and len(tl) == 2 and "FW-VPN " in tl[0] + " " and "FW-VPN2" in tl[1] and len(xr) == 1, (tl, len(xr)))
+    chk("tài khoản trên 2 firewall → 1 dòng bảng email, 1 dòng Excel (gộp firewall, không cột Firewall)",
+        n_before == 1 and len(tl) == 1 and "FW-VPN" not in tl[0] and len(xr) == 1, (tl, len(xr)))
+    # --- Cc team Security
+    RS = "/api/review/settings"
+    chk("viewer không sửa được Cc Security", c.put(RS, headers=V, json={"security_cc": "a@hsc.com.vn"}).status_code == 403)
+    r = c.put(RS, headers=H, json={"security_cc": "rac"})
+    chk("Cc Security sai dạng → 400 tiếng Việt", r.status_code == 400 and "Email team Security không hợp lệ" in r.text, r.text)
+    chk("Cc Security quá 10 địa chỉ → 400",
+        c.put(RS, headers=H, json={"security_cc": [f"s{i}@hsc.com.vn" for i in range(11)]}).status_code == 400)
+    c.put(RS, headers=H, json={"security_cc": "sec@hsc.com.vn; it.sec@hsc.com.vn"})
+    chk("GET settings trả 2 địa chỉ Security",
+        c.get(RS, headers=H).json()["security_cc"] == ["sec@hsc.com.vn", "it.sec@hsc.com.vn"])
+    d = c.get(f"/api/review/campaigns/{cid}/drafts/it", headers=H).json()
+    chk("bản nháp group: Cc = infra + Security", d["cc"] == ["infra@hsc.com.vn", "sec@hsc.com.vn", "it.sec@hsc.com.vn"], d["cc"])
+    d = c.get(f"/api/review/campaigns/{cid}/drafts/infra", headers=H).json()
+    chk("bản nháp Infra: Cc = Security", d["cc"] == ["sec@hsc.com.vn", "it.sec@hsc.com.vn"], d["cc"])
+    c.put(RS, headers=H, json={"security_cc": "it.lead@HSC.com.vn, sec@hsc.com.vn"})
+    d = c.get(f"/api/review/campaigns/{cid}/drafts/it", headers=H).json()
+    chk("địa chỉ trùng 'to' không lặp trong Cc", d["cc"] == ["infra@hsc.com.vn", "sec@hsc.com.vn"], d["cc"])
 finally:
     smtp_proc.terminate()
 
