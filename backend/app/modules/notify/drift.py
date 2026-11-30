@@ -29,7 +29,7 @@ def _mail(batch_id: str, rows: list[GroupChange], reason: str, to: list[str]) ->
     more = f"\n… và {len(lines) - MAX_LINES} dòng khác" if len(lines) > MAX_LINES else ""
     link = (f"\nXem Lịch sử thay đổi: {settings.APP_BASE_URL.rstrip('/')}/#changes?type=drift&fw={first.firewall_id}"
             if settings.APP_BASE_URL else "")
-    body = (f"Phát hiện thay đổi trực tiếp trên WebAdmin, không qua SOC Rapid Block.\n\n"
+    body = (f"Phát hiện thay đổi trực tiếp trên WebAdmin, không qua Firewall Management.\n\n"
             f"Firewall: {first.firewall_name}\nGroup: {first.group_name}\n"
             f"Thời điểm: {ts.astimezone(VN).strftime('%H:%M %d/%m/%Y')} (giờ VN) — {reason}\n\n"
             "Thay đổi (+ thêm / − bớt):\n" + "\n".join(lines[:MAX_LINES]) + more + "\n\n"

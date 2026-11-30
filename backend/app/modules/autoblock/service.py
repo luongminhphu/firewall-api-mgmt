@@ -76,7 +76,7 @@ def admin_emails(db: Session, cfg: dict) -> list[str]:
 
 
 def _link() -> str:
-    return f"{settings.APP_BASE_URL}/#autoblock" if settings.APP_BASE_URL else "tab Tự động chặn của SOC Rapid Block"
+    return f"{settings.APP_BASE_URL}/#autoblock" if settings.APP_BASE_URL else "tab Tự động chặn của Firewall Management"
 
 
 def _mail(db: Session, cfg: dict, key: str, kind: str, subject: str, body: str, *, urgent: bool = False) -> None:
@@ -166,7 +166,7 @@ def _poll(db: Session) -> dict:
     if pending_reqs:
         ips = ", ".join(r.ip for r in pending_reqs)
         _mail(db, cfg, f"autoblock_pending:{pending_reqs[0].id}", "autoblock_pending",
-              f"[SOC Rapid Block] {len(pending_reqs)} IP chờ duyệt chặn",
+              f"[Firewall Management] {len(pending_reqs)} IP chờ duyệt chặn",
               f"SOC đề xuất chặn {len(pending_reqs)} IP nhưng app chưa tự chặn:\n\n"
               + "\n".join(f"- {r.ip} · {r.sender_name} · {r.pending_reason}" for r in pending_reqs)
               + f"\n\nDuyệt / từ chối tại {_link()}.\nIP: {ips}")
@@ -425,7 +425,7 @@ def _trip(db: Session, cfg: dict, st: dict, used: int) -> None:
           message=f"Ngắt ngưỡng: {st['breaker_reason']} — mọi lệnh tiếp theo chuyển sang chờ duyệt")
     db.commit()
     _mail(db, cfg, f"autoblock_breaker:{now.isoformat()}", "autoblock_breaker",
-          f"[SOC Rapid Block] CẢNH BÁO: tự động chặn vượt ngưỡng {cfg['hourly_limit']} IP/giờ",
+          f"[Firewall Management] CẢNH BÁO: tự động chặn vượt ngưỡng {cfg['hourly_limit']} IP/giờ",
           f"Lúc {_vn(now)}, số IP SOC đề xuất chặn tự động đã vượt ngưỡng {cfg['hourly_limit']} IP/giờ.\n\n"
           "App đã NGỪNG tự chặn: mọi lệnh tiếp theo chuyển sang CHỜ DUYỆT cho tới khi quản trị viên mở lại.\n"
           "Kiểm tra group chat Teams (có thể có tin giả mạo / tài khoản SOC bị lộ) và danh sách vừa chặn tại "
@@ -741,7 +741,7 @@ def _maybe_digest(db: Session, cfg: dict, st: dict) -> None:
              + (f" · {r.pending_reason}" if r.pending_reason else "") for r in rows]
     auto = sum(1 for r in rows if r.mode == "auto")
     _mail(db, cfg, f"autoblock_digest:{today[:16]}", "autoblock_digest",
-          f"[SOC Rapid Block] Ca ngoài giờ {_vn(start)} – {_vn(end)}: {auto} IP tự chặn, "
+          f"[Firewall Management] Ca ngoài giờ {_vn(start)} – {_vn(end)}: {auto} IP tự chặn, "
           f"{sum(1 for r in rows if r.status == 'pending')} chờ duyệt",
           "Danh sách lệnh chặn SOC gửi trong ca ngoài giờ:\n\n" + "\n".join(lines)
           + f"\n\nRà soát, gỡ chặn nếu nhầm, duyệt mục còn chờ tại {_link()}.")

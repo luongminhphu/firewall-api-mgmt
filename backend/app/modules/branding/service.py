@@ -27,7 +27,7 @@ def info(db: Session) -> dict:
     row = logo_row(db)
     has = bool(row and row.value)
     v = int(row.updated_at.timestamp()) if has and row.updated_at else 0
-    return {"app_name": "SOC Rapid Block", "has_logo": has, "logo_url": f"/api/branding/logo?v={v}" if has else "",
+    return {"app_name": "Firewall Management", "has_logo": has, "logo_url": f"/api/branding/logo?v={v}" if has else "",
             "logo_max_kb": settings.LOGO_MAX_KB}
 
 

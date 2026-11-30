@@ -139,6 +139,7 @@ call("changes_sync", "POST", "/api/changes/sync", headers=H, json={"firewall_ids
 
 # ------------------------------------------------------------- users/branding
 call("users", "GET", "/api/users", headers=H)
+call("review_draft_xlsx_404", "GET", "/api/review/campaigns/99999/drafts/it/xlsx", headers=H, keep_detail=True)
 call("review_draft_test_404", "POST", "/api/review/campaigns/99999/drafts/it/test", headers=H,
      json={"subject": "s", "body": "b"}, keep_detail=True)
 call("smtp_check", "POST", "/api/settings/smtp/check", headers=H, json={"host": "127.0.0.1", "port": 1})

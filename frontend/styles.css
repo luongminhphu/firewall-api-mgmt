@@ -1,5 +1,5 @@
 /* =============================================================================
-   SOC Rapid Block — giao diện v2.2 (thiết kế lại theo UI UX Pro Max: Data-Dense Dashboard).
+   Firewall Management — giao diện v2.2 (thiết kế lại theo UI UX Pro Max: Data-Dense Dashboard).
    Token: theme.css · Font: fonts.css (Fira Sans / Fira Code, tự host).
    Nguyên tắc bố cục:
      - Menu trái cố định (ngăn kéo trên màn hình hẹp), nội dung căn giữa tối đa 1440px.
@@ -69,7 +69,8 @@ code { font-size: 0.9em; padding: 1px 5px; border-radius: 4px; background: var(-
 .brand--lg .brand-divider { display: none; }
 .logo { width: 28px; height: 28px; color: var(--primary-text); flex: none; }
 .brand--lg .logo { width: 44px; height: 44px; }
-.brand-name { font-weight: 700; font-size: var(--fs-md); letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.brand-name { font-weight: 700; font-size: var(--fs-md); letter-spacing: -0.01em; line-height: 1.2; min-width: 0;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; } /* cạnh logo rộng: xuống 2 dòng thay vì cắt "…" */
 .brand-logo { display: block; height: 28px; width: auto; max-width: 150px; object-fit: contain; flex: none; }
 .brand--lg .brand-logo { height: 48px; max-width: 220px; }
 .brand-divider { width: 1px; height: 24px; background: var(--border-strong); flex: none; }

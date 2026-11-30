@@ -142,14 +142,14 @@ def detect_drift(
         record(db, fw=fw, group=group, change_type="drift_add",
                items=[(n, current.get(n, "")) for n in added],
                count_before=before, count_after=before + len(added), who=who,
-               reason="Phát hiện thay đổi trực tiếp trên firewall, không qua SOC Rapid Block",
+               reason="Phát hiện thay đổi trực tiếp trên firewall, không qua Firewall Management",
                batch_id=batch)
         before += len(added)
     if removed:
         record(db, fw=fw, group=group, change_type="drift_remove",
                items=[(n, old.get(n, "")) for n in removed],
                count_before=before, count_after=before - len(removed), who=who,
-               reason="Phát hiện thay đổi trực tiếp trên firewall, không qua SOC Rapid Block",
+               reason="Phát hiện thay đổi trực tiếp trên firewall, không qua Firewall Management",
                batch_id=batch)
     save_snapshot(db, fw.id, group, current)
     return {"baseline": False, "added": added, "removed": removed}

@@ -1,45 +1,43 @@
 # Mục tiêu
-Trong hộp soạn email rà soát quyền VPN (Rà soát › email từng group), quản trị viên **gửi thử** đúng tiêu đề + nội dung đang soạn tới
-địa chỉ của mình để xem trước trong hộp thư (Outlook), trước khi gửi thật cho đại diện team.
-
-Bổ sung (người dùng 30/11): Cài đặt › Email › SMTP có nút **Kiểm tra kết nối** — xem kết nối tới máy chủ SMTP có hoạt động không
-(TCP, TLS, đăng nhập) với giá trị đang nhập trên form, không cần lưu, không gửi thư.
+Email rà soát quyền VPN cho từng group gửi kèm file Excel liệt kê các quyền VPN của group, để đại diện chọn Quyết định + ghi chú ngay
+trong file rồi trả lời email kèm file. Áp dụng cho Gửi thử, Gửi qua SMTP và .eml (thư nháp Outlook).
 
 # Ngoài phạm vi
-- Gửi thử các email tự động (mở đợt / nhắc / quá hạn / đóng đợt, nhắc hạn VPN) — làm sau nếu cần.
-- Đổi nội dung bản nháp, đổi luồng gửi thật / .eml.
+- Nhập ngược file Excel đại diện gửi lại vào app (ghi quyết định thay đại diện) — làm sau; file có cột "Mã mục" (item id) để làm được.
+- Đổi nội dung / quy trình mở đợt, email tự động.
 
 # Ràng buộc & quyết định
-- D1: API mới `POST /api/review/campaigns/{cid}/drafts/{scope}/test` (chỉ **quản trị viên**, như /send). Body: `subject`, `body`, `to`, `cc`
-  (người nhận thật — chỉ để ghi vào đầu thư thử), `test_to` (chuỗi/danh sách; bỏ trống → email đăng nhập của người bấm nếu có "@").
-  Cố ý thêm API → ghi lại contract snapshot (`CONTRACT_RECORD=1`), lý do: gửi thử email rà soát.
-- D2: Thư thử: tiêu đề `[GỬI THỬ] ` + tiêu đề đang soạn (≤ 250, gộp xuống dòng); đầu nội dung một khối:
-  "THƯ GỬI THỬ — chưa gửi cho đại diện team. Khi gửi thật: Tới …; Cc …" rồi dòng trống, rồi nội dung y nguyên.
-- D3: **Không** gọi `record_mail` (không vào nhật ký chuỗi băm "đã thông báo đại diện" — bằng chứng ISO phải chỉ gồm lần gửi thật);
-  "Đã gửi" trong bảng không đổi. Vẫn ghi `audit(action="review")` "Gửi thử email rà soát <scope> tới …".
-- D4: `test_to` tối đa 3 địa chỉ hợp lệ (`smtp.parse_emails`); không có địa chỉ hợp lệ → 400 tiếng Việt "Nhập email nhận thư thử".
-  SMTP lỗi → 400 "Gửi thử không thành công: …" (như /send).
-- D5: Giao diện: trong modal soạn thư thêm ô "Gửi thử tới" (mặc định email đăng nhập của người dùng) + nút "Gửi thử" (không hỏi xác nhận);
-  kết quả hiện ở #dm-msg ("Đã gửi thử tới … — kiểm tra hộp thư."). Đặt cạnh các nút hiện có, thứ tự: Sao chép · Tải .eml · Gửi thử · Gửi qua SMTP.
-
-- D6: API mới `POST /api/settings/smtp/check` (chỉ admin): body tuỳ chọn host, port, security, verify_tls, username, password (thiếu →
-  giá trị đã lưu; password trống → mật khẩu đã lưu, có cờ `use_saved_password` ngầm). Kiểm hợp lệ giống `update_cfg` (dùng chung code,
-  không chép). KHÔNG lưu cấu hình, KHÔNG gửi thư. Chạy tuần tự: kết nối (+SSL) → EHLO → STARTTLS (nếu chọn) → đăng nhập (nếu có tài khoản) →
-  NOOP → QUIT; dừng ở bước lỗi đầu tiên. Trả `{ok, steps: [{step, ok, message}], elapsed_ms}`; thông điệp tiếng Việt, không chứa mật khẩu.
-  Timeout = SMTP_TIMEOUT. Audit `settings_cud`? → không; audit action `smtp_check` (target host:port, ok/error). Cố ý thêm API → contract.
-- D7: Giao diện: nút "Kiểm tra kết nối" cạnh "Lưu SMTP"; kết quả hiển thị danh sách bước ✓/✗ + thời gian, dưới nút. Ghi chú: "Chưa lưu cấu hình".
+- D1: Dữ liệu Excel lấy từ CÙNG nguồn với bản nháp text (`service.draft`): tách phần dựng dữ liệu (users, rules, orphans, tên, đợt, hạn) thành
+  `draft_data(db, cid, scope)`; `draft()` dùng lại (nội dung text KHÔNG đổi ngoài một dòng hướng dẫn đính kèm). Chỉ đọc, không ghi DB.
+- D2: `draft_xlsx(db, cid, scope) -> (filename, bytes)` (openpyxl, kiểu HSC Design System — dùng lại style/`_table` của reports/xlsx.py):
+  - Sheet "Quyền cần xác nhận": khối đầu (group, đợt, hạn trả lời, hướng dẫn 1 dòng); bảng: Mã mục · Loại (Rule VPN / Tài khoản không thuộc rule)
+    · Tên rule / tài khoản · Firewall · Người dùng · Đích · Dịch vụ · Hết hạn (ngày thật) · Trạng thái · **Quyết định** (Data Validation danh
+    sách: Còn cần, Thu hồi, Cần điều chỉnh; điền sẵn nếu đã quyết định) · **Ghi chú / lý do**. Cột Quyết định + Ghi chú tô nền nhạt để nổi bật;
+    cố định dòng tiêu đề + bộ lọc.
+  - Sheet "Người dùng VPN": Tài khoản · Tên hiển thị · Firewall · Loại VPN · Trạng thái · Ghi chú (như mục 1 của thư, kể cả "không còn tài khoản").
+  - Tên file: `ra-soat-vpn-<period_key>-<group>.xlsx`, chỉ ký tự an toàn (như .eml hiện có).
+- D3: Đính kèm mặc định khi gửi (/send, /test, /eml); body DraftIn thêm `attach_xlsx: bool = True` (tắt được trong modal).
+  `.eml`: thêm attachment vào EmailMessage. Thư không có quyền nào (total = 0) vẫn đính kèm (sheet người dùng vẫn có ích).
+- D4: API mới `GET /api/review/campaigns/{cid}/drafts/{scope}/xlsx` (quản trị viên) tải file để xem trước. Contract: CỐ Ý thêm API + trường → ghi lại snapshot.
+- D5: Bản nháp text thêm một dòng (trước "Cách phản hồi"): "File Excel đính kèm liệt kê các quyền trên: chọn Quyết định và ghi lý do ở từng dòng,
+  rồi trả lời email này kèm file." — chỉ khi đính kèm (mặc định có); người gửi vẫn sửa được.
+- D6: Giao diện modal: dòng "Đính kèm: <tên file> · Tải xem trước" + checkbox `#dm-xlsx` "Đính kèm file Excel" (mặc định bật), gửi kèm `attach_xlsx`.
+- D8 (người dùng): dòng "Cách phản hồi: phản hồi email này."; tiêu đề bản nháp "… — <đợt>: xác nhận quyền VPN trước <hạn>" (bỏ số lượng).
+- D9: Reply-To = email Infra cho thư rà soát (C-03); khoá sheet (C-06); thoát công thức bằng data_type "s" + lọc ký tự điều khiển (C-01).
+- D7: Không đưa dữ liệu nhạy cảm mới: chỉ các trường đã có trong thư text (tên rule, đích, dịch vụ, user, trạng thái). Cell bắt đầu bằng = + - @
+  được thêm dấu ' (chống CSV/Formula injection từ tên rule / ghi chú firewall).
 
 # Tiêu chí hoàn thành (kiểm chứng được)
-- [x] Test (vpn_groups_test.py đã có mock SMTP + drafts): gửi thử → mock SMTP nhận 1 thư tới test_to, tiêu đề bắt đầu "[GỬI THỬ]", body có "Khi gửi thật" + người nhận thật + nội dung; nhật ký mail_log / drafts[].sent KHÔNG đổi; audit có dòng gửi thử; test_to trống → gửi tới email người bấm; test_to rác → 400; vai trò Write/Readonly → 403.
-- [x] SMTP check: mock SMTP (security none) → tất cả bước ✓, file out mock không có thư mới; mật khẩu "sai" → dừng ở bước đăng nhập; cổng đóng → dừng ở kết nối, nhanh; giá trị form chưa lưu được dùng, cấu hình đã lưu không đổi; password trống dùng mật khẩu đã lưu; viewer → 403.
-- [x] ui_smoke: modal có ô + nút Gửi thử; bấm → thông báo thành công (mock SMTP nếu ui_smoke có, nếu không: kiểm thông báo lỗi SMTP chưa cấu hình hiển thị đúng ở #dm-msg).
-- [x] contract_test pass sau khi ghi lại snapshot có chủ đích; policy_guard pass; run_all.sh pass. README (mục Rà soát), architecture.md, lịch sử phiên bản 2.5.1.
+- [x] Test (vpn_groups_test hoặc review_test, có mock SMTP + drafts): gửi thử → thư có đúng 1 phần đính kèm .xlsx; mở bằng openpyxl: sheet
+      "Quyền cần xác nhận" có số dòng = số mục của group, cột Mã mục = item id thật, Data Validation trên cột Quyết định đúng 3 giá trị, mục đã
+      quyết định điền sẵn; sheet "Người dùng VPN" đúng số user như thư text; tên rule bắt đầu "=" được thoát. attach_xlsx=false → không đính kèm.
+      .eml có attachment. GET /xlsx trả file (admin), viewer 403. Nhật ký bằng chứng / mail_log như cũ.
+- [x] contract_test pass sau khi ghi lại có chủ đích; review_test, policy_guard, run_all.sh pass; ui_smoke (modal có dòng đính kèm + checkbox).
+- [x] README mục Rà soát, architecture.md, phiên bản 2.6.0.
 
 # Task
 | ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
 |----|-------|-----------|--------|------------|
-| T-01 | API gửi thử + test backend + contract snapshot | — | TB | done |
-| T-02 | Giao diện modal + ui_smoke | T-01 | Thấp | done |
-| T-04 | API kiểm tra kết nối SMTP (smtp.py + router) + test + contract | T-01 | TB | done |
-| T-05 | Nút Kiểm tra kết nối trong Cài đặt › Email + ui_smoke | T-02, T-04 | Thấp | done |
-| T-03 | Tài liệu (Opus) | T-05 | Thấp | done |
+| T-01 | draft_data + draft_xlsx + đính kèm /send /test /eml + GET /xlsx + test + contract | — | TB | done |
+| T-02 | Modal: dòng đính kèm, tải xem trước, checkbox + ui_smoke | T-01 | Thấp | done |
+| T-03 | Tài liệu (Opus) | T-02 | Thấp | done |

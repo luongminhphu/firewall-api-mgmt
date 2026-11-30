@@ -1,4 +1,4 @@
-# SOC Rapid Block — chặn IP, tự động chặn từ Teams & quản lý quyền VPN trên nhiều Sophos Firewall
+# Firewall Management (tên cũ: SOC Rapid Block) — chặn IP, tự động chặn từ Teams & quản lý quyền VPN trên nhiều Sophos Firewall
 
 Ứng dụng web (FastAPI + HTML5, không build) cho team SOC / NOC / Infra:
 
@@ -628,7 +628,9 @@ Ghi mọi thao tác: ai, lúc nào, IP nào, firewall nào, kết quả. Có b�
   - mở đợt (tự mở trong 15 ngày đầu quý, hoặc mở tay); app chụp ảnh rule VPN và tài khoản mồ côi tại thời điểm mở;
   - theo dõi tiến độ từng team, quyết định thay khi cần, đóng đợt (mục chưa quyết định ghi "Không phản hồi");
   - tải **CSV bằng chứng** và **CSV cần thu hồi**; kiểm tra chuỗi băm;
-  - **soạn email cho từng group** (sửa được tiêu đề, nội dung), **Gửi thử** tới email của mình để xem trước trong hộp thư (tiêu đề
+  - **soạn email cho từng group** (sửa được tiêu đề, nội dung; kèm **file Excel** các quyền VPN của group: đại diện chọn *Quyết định*
+    và ghi lý do ngay trong file rồi trả lời email kèm file — thư có Reply-To là email Infra; bỏ chọn "Đính kèm file Excel" nếu không cần),
+    **Gửi thử** tới email của mình để xem trước trong hộp thư (tiêu đề
     `[GỬI THỬ]`, đầu thư ghi người nhận thật; chỉ gửi tới địa chỉ thử, không tính là đã gửi, không vào nhật ký bằng chứng), rồi gửi thật qua
     SMTP hoặc tải `.eml` mở bằng Outlook.
 - **Đại diện team:**
@@ -773,6 +775,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.6.0** | **Đổi tên app thành Firewall Management** (giao diện, email, báo cáo PDF / Excel) · Email rà soát VPN kèm **file Excel** (cột Quyết định dạng danh sách chọn + Ghi chú, các cột khác khoá) · Reply-To về email Infra · lời văn thư nhẹ nhàng hơn, tiêu đề "xác nhận quyền VPN trước …" · tải file có tên group tiếng Việt không còn lỗi |
 | **2.5.1** | Rà soát VPN: **Gửi thử** email của group tới email quản trị để xem trước · SMTP: **Kiểm tra kết nối** từng bước (không lưu, không gửi thư, không dùng mật khẩu đã lưu cho máy chủ khác) · tên máy chủ SMTP sai dạng không còn gây lỗi 500 |
 | **2.5.0** | **Cảnh báo email cho Infra**: firewall mất kết nối XML API / kết nối lại (kiểm tra định kỳ `FW_HEALTH_MINUTES`), sửa `SCANPORT GROUP` trên WebAdmin **ngoài giờ hành chính** (phát hiện trong ~5 phút) · trạng thái firewall là dữ liệu sống · sửa lỗi drift giả khi lượt quét chen với lệnh chặn / bỏ chặn · hàng đợi email không gửi trùng giữa các pod |
 | **2.4.0** | **Link có tham số** `#tab?k=v` (Lịch sử thay đổi, Audit, IP Host Group, VPN), giữ link qua đăng nhập Microsoft · Tổng quan và kết quả chặn mở thẳng trang đã lọc · thoát thủ công xoá link khỏi thanh địa chỉ |

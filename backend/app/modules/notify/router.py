@@ -110,8 +110,8 @@ def smtp_test(request: Request, payload: TestIn = Body(...), db: Session = Depen
         raise AppError(400, "Nhập đúng một địa chỉ nhận thư thử")
     ip = client_ip_of(request)
     try:
-        smtp.send(db, to, "[SOC Rapid Block] Thư thử cấu hình SMTP",
-                  f"Thư thử do {p['user']} gửi từ tab Cài đặt của SOC Rapid Block.\n"
+        smtp.send(db, to, "[Firewall Management] Thư thử cấu hình SMTP",
+                  f"Thư thử do {p['user']} gửi từ tab Cài đặt của Firewall Management.\n"
                   "Nhận được thư này nghĩa là cấu hình SMTP hoạt động.\n\n(Email tự động — vui lòng không trả lời.)\n")
     except smtp.MailError as exc:
         audit(db, action="smtp_test", fw=None, target=to[0], result="error", message=str(exc), actor=p["user"],

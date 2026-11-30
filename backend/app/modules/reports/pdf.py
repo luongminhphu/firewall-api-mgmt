@@ -208,7 +208,7 @@ def build_pdf(rep: dict, *, generated_by: str, generated_at: str,
     page = landscape(A4)
     doc = SimpleDocTemplate(buf, pagesize=page, leftMargin=14 * mm, rightMargin=14 * mm, topMargin=12 * mm,
                             bottomMargin=16 * mm, title=f"Báo cáo chặn IP {rep['label']}",
-                            author="SOC Rapid Block", subject="Báo cáo chặn IP")
+                            author="Firewall Management", subject="Báo cáo chặn IP")
     W = page[0] - 28 * mm
     s, ab = rep["summary"], rep["autoblock"]
     ex = executive(rep)
@@ -219,7 +219,7 @@ def build_pdf(rep: dict, *, generated_by: str, generated_at: str,
     LW = 46 * mm
     band = Table([[Paragraph(f"Báo cáo chặn IP — {_esc(rep['label'])}", S["title"]), _logo_flowable(logo, LW - 10 * mm, 14 * mm)],
                   [Paragraph(f"Kỳ báo cáo: <b>{fmt(rep['start'])}</b> → <b>{fmt(rep['end'])}</b> (giờ Việt Nam) · "
-                             f"Lập bởi {_esc(generated_by)} lúc {_esc(generated_at)} · SOC Rapid Block · "
+                             f"Lập bởi {_esc(generated_by)} lúc {_esc(generated_at)} · Firewall Management · "
                              "SCANPORT GROUP", S["sub"]), ""]], colWidths=[W - LW, LW], hAlign="LEFT")
     band.setStyle(TableStyle([("BACKGROUND", (0, 0), (0, 0), COVER), ("BACKGROUND", (0, 1), (0, 1), NAVY),
                               ("SPAN", (1, 0), (1, 1)), ("BACKGROUND", (1, 0), (1, 1), colors.white),
@@ -300,7 +300,7 @@ def build_pdf(rep: dict, *, generated_by: str, generated_at: str,
         ip_rows.append(["—", "", "", "Không có IP nào bị chặn trong kỳ", "", "", ""])
     story.append(_grid(ip_rows, [W * 0.12, W * 0.12, W * 0.09, W * 0.17, W * 0.15, W * 0.08, W * 0.27]))
 
-    _NumberedCanvas.footer = (f"SOC Rapid Block · Báo cáo chặn IP · "
+    _NumberedCanvas.footer = (f"Firewall Management · Báo cáo chặn IP · "
                               f"{fmt(rep['start'])[:10]} – {fmt(rep['end'])[:10]}")
     doc.build(story, canvasmaker=_NumberedCanvas)
     return buf.getvalue()
