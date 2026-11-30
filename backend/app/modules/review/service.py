@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import json
 import logging
 
@@ -348,7 +349,6 @@ def items(db: Session, cid: int, *, scopes: set[str] | None = None, decision: st
 
 
 # ------------------------------------------------------------------ email rà soát (bản nháp)
-ISO_REF = "ISO/IEC 27001:2022 — A.5.18 Quyền truy cập (rà soát định kỳ) và A.5.15 Kiểm soát truy cập"
 
 
 def _ddmmyyyy(iso: str | None) -> str:
@@ -358,11 +358,14 @@ def _ddmmyyyy(iso: str | None) -> str:
 MAIL_METHODS = {"mail_smtp": "SMTP", "mail_eml": "tải .eml"}
 
 
-def record_mail(db: Session, cid: int, scope: str, method: str, to: list[str], cc: list[str], *, actor: str) -> None:
+def record_mail(db: Session, cid: int, scope: str, method: str, to: list[str], cc: list[str], *, actor: str,
+                attached: tuple[str, bytes] | None = None) -> None:
     """Ghi lần gửi (SMTP) / tạo thư nháp (.eml) email rà soát vào nhật ký rà soát nối chuỗi băm — bằng chứng ISO
     'đã thông báo đại diện lúc nào, cho ai'. item_title = phạm vi (team_key | infra)."""
     _log(db, [ReviewDecision(ts=_now(), campaign_id=cid, item_title=scope[:255], decision=method, actor=actor,
-                             comment=f"Tới: {', '.join(to)}" + (f" · Cc: {', '.join(cc)}" if cc else ""))])
+                             comment=f"Tới: {', '.join(to)}" + (f" · Cc: {', '.join(cc)}" if cc else "")
+                             + (f" · kèm {attached[0]} sha256={hashlib.sha256(attached[1]).hexdigest()}"
+                                if attached else ""))])
 
 
 def mail_log(db: Session, cid: int) -> dict[str, dict]:
@@ -398,9 +401,13 @@ def drafts(db: Session, cid: int) -> list[dict]:
     return out
 
 
-def draft(db: Session, cid: int, scope: str) -> dict:
-    """Bản nháp email rà soát quyền VPN cho một group (hoặc Infra) theo đợt đang chọn — người gửi sửa được trước khi
-    dùng. Chỉ đọc dữ liệu đã có (ảnh chụp của đợt + danh sách thành viên group), không ghi gì."""
+ATTACH_LINE = ("Để tiện, Infra gửi kèm file Excel liệt kê các quyền trên: anh/chị chọn Quyết định và ghi chú ở "
+               "từng dòng, rồi trả lời email này kèm file.")
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+
+def draft_data(db: Session, cid: int, scope: str) -> dict:
+    """Dữ liệu dựng email / file Excel rà soát cho một group (hoặc Infra) — chỉ đọc, không ghi gì."""
     camp = db.get(ReviewCampaign, cid)
     if camp is None:
         raise AppError(404, "Không tìm thấy đợt rà soát")
@@ -440,26 +447,45 @@ def draft(db: Session, cid: int, scope: str) -> dict:
             u["fws"].add(fw_names.get(a.firewall_id) or f"#{a.firewall_id}")
             u["vpn"] |= {"SSL VPN"} if a.has_sslvpn else set()
             u["vpn"] |= {"IPsec"} if a.has_ipsec else set()
-    due = camp.due_date.strftime("%d/%m/%Y")
-    total = len(rules) + len(orphans)
-    lines = [f"Kính gửi anh/chị đại diện {name},", "",
-             f"Theo chính sách kiểm soát truy cập của công ty và yêu cầu {ISO_REF}, Infra thực hiện rà soát định kỳ "
-             f"quyền truy cập VPN — đợt \"{camp.name}\".",
-             (f"Đề nghị anh/chị xác nhận {total} quyền truy cập VPN của {name} dưới đây trước ngày {due}."
-              if total else f"Hiện {name} không có quyền truy cập VPN nào cần xác nhận trong đợt này; đề nghị anh/chị "
-                            f"kiểm tra danh sách người dùng bên dưới và báo Infra nếu có thay đổi nhân sự."), ""]
-    lines += [f"1. NGƯỜI DÙNG VPN CỦA {name.upper()} ({len(users)})"]
+    return {"camp": camp, "scope": scope, "name": name, "to": to, "cc": cc, "users": users, "rules": rules,
+            "orphans": orphans, "due": camp.due_date.strftime("%d/%m/%Y"), "total": len(rules) + len(orphans)}
+
+
+def _filename(period_key: str, scope: str) -> str:
+    """Tên file chỉ ASCII (header Content-Disposition mã hoá latin-1): "Kế toán" → "ke-toan"."""
+    import unicodedata
+
+    name = f"ra-soat-vpn-{period_key}-{scope.lower()}".replace(" ", "-").replace("đ", "d").replace("Đ", "D")
+    name = "".join(ch for ch in unicodedata.normalize("NFKD", name) if not unicodedata.combining(ch))
+    return ("".join(ch for ch in name if (ch.isascii() and ch.isalnum()) or ch in "-_.")[:120] or "ra-soat-vpn")
+
+
+def draft(db: Session, cid: int, scope: str) -> dict:
+    """Bản nháp email rà soát quyền VPN cho một group (hoặc Infra) theo đợt đang chọn — người gửi sửa được trước khi
+    dùng. Chỉ đọc dữ liệu đã có (ảnh chụp của đợt + danh sách thành viên group), không ghi gì."""
+    D = draft_data(db, cid, scope)
+    camp, name, to, cc, users, rules, orphans, due, total = (D[k] for k in (
+        "camp", "name", "to", "cc", "users", "rules", "orphans", "due", "total"))
+    lines = [f"Chào anh/chị đại diện {name},", "",
+             "Định kỳ mỗi quý, Infra cùng các team rà soát lại quyền truy cập VPN, để mỗi người chỉ giữ những quyền "
+             "thực sự cần cho công việc (theo chính sách kiểm soát truy cập của công ty và ISO/IEC 27001:2022 — "
+             f"A.5.18, A.5.15). Đây là đợt \"{camp.name}\".",
+             (f"Nhờ anh/chị dành vài phút xem giúp {total} quyền VPN của {name} dưới đây và phản hồi trước ngày {due}."
+              if total else f"Đợt này {name} không có quyền VPN nào cần xác nhận. Anh/chị chỉ cần xem qua danh sách "
+                            "người dùng bên dưới và báo Infra nếu có thay đổi về nhân sự (ví dụ người đã nghỉ hoặc "
+                            "chuyển bộ phận)."), ""]
+    lines += [f"1. Người dùng VPN của {name} ({len(users)})"]
     for u in sorted(users.values(), key=lambda x: x["username"].lower()):
         bits = [u["display"]] if u["display"] else []
         bits += [", ".join(sorted(u["fws"]))] if u["fws"] else []
         bits += ["/".join(sorted(u["vpn"]))] if u["vpn"] else []
         bits += [f"trạng thái {u['status']}"] if u["status"] else []
         if not u["found"]:
-            bits.append("KHÔNG còn tài khoản trên firewall — đề nghị gỡ khỏi group")
+            bits.append("không còn tài khoản trên firewall — nhờ anh/chị xác nhận để Infra gỡ khỏi group")
         lines.append(f"   - {u['username']}" + (f" — {' · '.join(bits)}" if bits else ""))
     if not users:
-        lines.append("   (chưa gán người dùng nào cho group)")
-    lines += ["", f"2. QUYỀN TRUY CẬP CẦN XÁC NHẬN ({total})"]
+        lines.append("   (chưa có người dùng nào được gán cho group)")
+    lines += ["", f"2. Quyền truy cập cần xác nhận ({total})"]
     n = 0
     for i in rules:
         s = i["snapshot"]
@@ -478,24 +504,117 @@ def draft(db: Session, cid: int, scope: str) -> dict:
         lines += [f"      Đã quyết định: {i['decision_label']}"] if i["decision"] != "pending" else []
     if not total:
         lines.append("   (không có)")
-    lines += ["", "Với mỗi quyền, vui lòng chọn một trong ba:",
-              "   • Còn cần — vẫn phục vụ công việc, giữ nguyên;",
-              "   • Thu hồi — không còn cần (nghỉ việc, chuyển bộ phận, kết thúc dự án…);",
-              "   • Cần điều chỉnh — thu hẹp đích / dịch vụ hoặc đổi thời hạn (ghi rõ yêu cầu).",
-              "Thu hồi hoặc điều chỉnh xin ghi kèm lý do.", "",
-              "Cách phản hồi: " + (f"vào {settings.APP_BASE_URL.rstrip('/')}/#review (đăng nhập bằng tài khoản Microsoft "
-                                   "công ty) và chọn quyết định cho từng mục, hoặc trả lời email này."
-                                   if settings.APP_BASE_URL else "mở tab \"Rà soát\" trong SOC Rapid Block, hoặc trả lời "
-                                                                "email này."),
-              f"Quá hạn {due} mà chưa phản hồi: mục được ghi \"Không phản hồi\" trong biên bản rà soát và chuyển "
-              "Infra xử lý theo chính sách kiểm soát truy cập (nguyên tắc đặc quyền tối thiểu).",
-              "Kết quả rà soát được lưu làm bằng chứng cho audit ISO 27001.", "", "Trân trọng,", "Infra"]
-    subject = f"[Rà soát VPN · ISO 27001] {name} — {camp.name}: xác nhận {total} quyền trước {due}"
+    lines += ["", "Với mỗi quyền, anh/chị chỉ cần chọn một trong ba:",
+              "   • Còn cần — vẫn dùng cho công việc, giữ nguyên;",
+              "   • Thu hồi — không còn dùng (ví dụ nghỉ việc, chuyển bộ phận, dự án đã kết thúc);",
+              "   • Cần điều chỉnh — cần thu hẹp đích / dịch vụ hoặc đổi thời hạn (ghi giúp yêu cầu cụ thể).",
+              "Với Thu hồi hoặc Cần điều chỉnh, anh/chị ghi thêm vài chữ lý do giúp Infra.", "", ATTACH_LINE,
+              "Cách phản hồi: phản hồi email này.",
+              f"Nếu đến ngày {due} Infra chưa nhận được phản hồi, các quyền chưa xác nhận sẽ được ghi nhận là "
+              "\"Không phản hồi\" để Infra xem xét theo chính sách kiểm soát truy cập.",
+              "Kết quả rà soát được lưu lại làm bằng chứng cho đánh giá ISO 27001.", "",
+              "Cảm ơn anh/chị đã hỗ trợ.", "Trân trọng,", "Infra"]
+    subject = f"[Rà soát VPN · ISO 27001] {name} — {camp.name}: xác nhận quyền VPN trước {due}"
     return {"campaign_id": cid, "scope": scope, "name": name, "to": to, "cc": cc, "subject": subject[:250],
-            "body": "\n".join(lines) + "\n", "sent": mail_log(db, cid).get(scope)}
+            "body": "\n".join(lines) + "\n", "sent": mail_log(db, cid).get(scope), "attach_line": ATTACH_LINE,
+            "xlsx_name": _filename(camp.period_key, scope) + ".xlsx"}
 
 
-def draft_eml(to: list[str], cc: list[str], subject: str, body: str) -> bytes:
+def draft_xlsx(db: Session, cid: int, scope: str) -> tuple[str, bytes]:
+    """File Excel đính kèm email rà soát: các quyền của group + cột Quyết định (danh sách chọn) / Ghi chú để đại diện
+    điền rồi trả lời email. Cùng nguồn dữ liệu với draft(); chỉ đọc."""
+    import io
+
+    from openpyxl import Workbook
+    from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+    from openpyxl.styles import Alignment, Font, PatternFill, Protection
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    from ..reports.xlsx import FONT, HEAD_FILL, HEAD_FONT, MUTED, TITLE_FONT, _table
+
+    D = draft_data(db, cid, scope)
+    camp, name = D["camp"], D["name"]
+    wb = Workbook()
+    next(st for st in wb._named_styles if st.name == "Normal").font = Font(name=FONT, size=10, color="0B2D5C")
+    ws = wb.active
+    ws.title = "Quyền cần xác nhận"
+
+    def put(sheet, cell, v):  # ô chuỗi: lọc ký tự điều khiển + ép kiểu chuỗi, không bao giờ thành công thức
+        cell = sheet[cell] if isinstance(cell, str) else cell
+        cell.value = ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v
+        if isinstance(v, str):
+            cell.data_type = "s"
+        return cell
+
+    put(ws, "A1", f"Rà soát quyền VPN — {name}").font = TITLE_FONT
+    head = [("Group", name), ("Đợt", camp.name), ("Mã đợt / phạm vi", f"{cid} / {scope}"),
+            ("Hạn trả lời", D["due"]),
+            ("Hướng dẫn", "Chọn Quyết định (Còn cần / Thu hồi / Cần điều chỉnh) và ghi lý do ở các ô tô vàng, "
+                          "rồi trả lời email kèm file này.")]
+    for r, (k, v) in enumerate(head, 2):
+        put(ws, f"A{r}", k).font = MUTED
+        put(ws, f"B{r}", v)
+    hdr = 8
+    rows = []
+    for i in D["rules"] + D["orphans"]:
+        s = i["snapshot"]
+        if i["kind"] == "rule":
+            rows.append([i["id"], "Rule VPN", i["title"], i["firewall"],
+                         ", ".join(s.get("accounts") or s.get("identities") or []) or "—",
+                         ", ".join(s.get("dst_networks") or []) or "—",
+                         ", ".join(s.get("services") or []) or "mọi dịch vụ",
+                         dt.date.fromisoformat(s["expiry_date"]) if s.get("expiry_date") else "không thời hạn",
+                         s.get("status_label") or ""])
+        else:
+            rows.append([i["id"], "Tài khoản không thuộc rule", i["title"], i["firewall"], i["title"], "—", "—",
+                         "không thời hạn", "Có quyền VPN nhưng không thuộc rule nào"])
+        rows[-1] += [DECISIONS.get(i["decision"], ""), i["comment"] or ""]
+    rows = [[ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v for v in r] for r in rows]
+    heads = ["Mã mục", "Loại", "Tên rule / tài khoản", "Firewall", "Người dùng", "Đích", "Dịch vụ", "Hết hạn",
+             "Trạng thái", "Quyết định", "Ghi chú / lý do"]
+    _table(ws, hdr, heads, rows, [9, 22, 36, 18, 34, 30, 22, 14, 22, 18, 40])
+    yellow = PatternFill("solid", fgColor="FFF4CC")
+    for r_i, vals in enumerate(rows, hdr + 1):
+        for c, v in enumerate(vals, 1):
+            cell = ws.cell(row=r_i, column=c)
+            if isinstance(v, str):
+                put(ws, cell, v)
+            if isinstance(v, dt.date):
+                cell.number_format = "dd/mm/yyyy"
+            if c >= 10:
+                cell.fill, cell.protection = yellow, Protection(locked=False)
+                cell.alignment = Alignment(vertical="top", wrap_text=True)
+    for c in (10, 11):
+        ws.cell(row=hdr, column=c).fill = PatternFill("solid", fgColor="B8860B")
+    if rows:
+        dv = DataValidation(type="list", formula1=f'"{",".join(DECISIONS.values())}"', allow_blank=True)
+        dv.add(f"J{hdr + 1}:J{hdr + len(rows)}")
+        ws.add_data_validation(dv)
+    ws.freeze_panes = ws.cell(row=hdr + 1, column=1)
+    ws.auto_filter.ref = f"A{hdr}:K{hdr + max(len(rows), 1)}"
+    ws.protection.sheet = True  # không mật khẩu: chống sửa nhầm, không phải bảo mật
+    ws.protection.autoFilter = ws.protection.formatColumns = ws.protection.formatRows = False
+
+    w2 = wb.create_sheet("Người dùng VPN")
+    urows = []  # lọc ký tự điều khiển ngay từ dữ liệu (write của openpyxl ném IllegalCharacterError)
+    for u in sorted(D["users"].values(), key=lambda x: x["username"].lower()):
+        urows.append([ILLEGAL_CHARACTERS_RE.sub("", v) for v in (
+            u["username"], u["display"], ", ".join(sorted(u["fws"])), "/".join(sorted(u["vpn"])), u["status"],
+            "" if u["found"] else "Không còn tài khoản trên firewall")])
+    _table(w2, 1, ["Tài khoản", "Tên hiển thị", "Firewall", "Loại VPN", "Trạng thái", "Ghi chú"], urows,
+           [34, 26, 24, 14, 14, 36])
+    for row in w2.iter_rows(min_row=2):
+        for cell in row:
+            if isinstance(cell.value, str):
+                put(w2, cell, cell.value)
+    w2.freeze_panes = "A2"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return _filename(camp.period_key, scope) + ".xlsx", buf.getvalue()
+
+
+def draft_eml(to: list[str], cc: list[str], subject: str, body: str,
+              attachments: list[tuple[str, bytes, str]] | None = None, reply_to: list[str] | None = None) -> bytes:
     """File .eml mở trong Outlook thành THƯ NHÁP (X-Unsent: 1) — người gửi kiểm tra rồi bấm Gửi từ hộp thư của mình."""
     from email.message import EmailMessage
 
@@ -505,5 +624,10 @@ def draft_eml(to: list[str], cc: list[str], subject: str, body: str) -> bytes:
         msg["Cc"] = ", ".join(cc)
     msg["Subject"] = " ".join(subject.split())  # không cho xuống dòng trong header
     msg["X-Unsent"] = "1"
+    if reply_to:
+        msg["Reply-To"] = ", ".join(reply_to)
     msg.set_content(body)
+    for fname, data, mime in attachments or []:
+        main, _, sub = mime.partition("/")
+        msg.add_attachment(data, maintype=main, subtype=sub, filename=fname)
     return bytes(msg)

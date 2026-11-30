@@ -109,7 +109,7 @@ def email_body(rep: dict, note: str = "", sender: str = "") -> str:
               "Nhận định nổi bật:"] + [f"  - {x}" for x in ex["highlights"] or ["Không có dữ liệu trong kỳ."]] + [
               "", "Cần lưu ý / hành động:"] + [f"  - {x}" for x in ex["attention"]] + [
               "", "Chi tiết (theo ngày, tự động chặn, người thực hiện, danh sách IP) trong file đính kèm.",
-              f"Gửi từ SOC Rapid Block{(' bởi ' + sender) if sender else ''}."]
+              f"Gửi từ Firewall Management{(' bởi ' + sender) if sender else ''}."]
     return "\n".join(lines)
 
 
@@ -135,7 +135,7 @@ def report_email(request: Request, payload: EmailIn = Body(...), db: Session = D
     logo = logo_png(db)
     files = [(*_file(rep, k, who, logo), MIME[k]) for k in fmts]
     last = rep["end"] - dt.timedelta(microseconds=1)
-    subject = (f"[SOC Rapid Block] Báo cáo chặn IP {rep['days']} ngày "
+    subject = (f"[Firewall Management] Báo cáo chặn IP {rep['days']} ngày "
                f"({rep['start']:%d/%m} – {last:%d/%m/%Y}): {rep['summary']['unique_ips']} IP")
     try:
         smtp.send(db, to, subject, email_body(rep, (payload.note or "")[:1000], who), attachments=files)

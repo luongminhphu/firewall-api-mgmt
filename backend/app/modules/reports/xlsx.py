@@ -64,7 +64,7 @@ def build_xlsx(rep: dict, *, generated_by: str, generated_at: str,
     ws["A1"] = f"Báo cáo chặn IP — {rep['label']} · Tóm tắt điều hành"
     ws["A1"].font = TITLE_FONT
     ws["A2"] = f"Kỳ: {fmt(rep['start'])} → {fmt(rep['end'])} (giờ Việt Nam)"
-    ws["A3"] = f"Lập bởi {generated_by} lúc {generated_at} · SOC Rapid Block · group SCANPORT GROUP"
+    ws["A3"] = f"Lập bởi {generated_by} lúc {generated_at} · Firewall Management · group SCANPORT GROUP"
     ws["A2"].font = ws["A3"].font = MUTED
     if logo:  # logo header — góc phải, cao 48px
         from openpyxl.drawing.image import Image as XLImage
@@ -170,7 +170,7 @@ def build_xlsx(rep: dict, *, generated_by: str, generated_at: str,
     for w in wb.worksheets:
         w.sheet_view.showGridLines = w.title != "Tóm tắt điều hành"
     wb.properties.title = f"Báo cáo chặn IP {rep['label']}"
-    wb.properties.creator = "SOC Rapid Block"
+    wb.properties.creator = "Firewall Management"
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()

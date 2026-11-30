@@ -49,7 +49,7 @@ def plan(rules: list[dict], cfg: dict, contacts: dict[str, list[str]], today: dt
                   f"Team: {r['team'] or '—'} · mã user: {r['user_code'] or '—'}\nTài khoản: {accts}\n"
                   f"Hạn truy cập: {_fmt(r['expiry_date'])} (theo {'Schedule' if r['expiry_source'] == 'schedule' else 'tên rule'})\n"
                   f"Đích: {', '.join(r['dst_zones'] + r['dst_networks']) or '—'} · dịch vụ: {', '.join(r['services']) or '—'}\n")
-        foot = ("\nSOC Rapid Block chỉ ĐỌC cấu hình — không tự gia hạn, tắt hay xóa rule. Gia hạn / thu hồi do Infra "
+        foot = ("\nFirewall Management chỉ ĐỌC cấu hình — không tự gia hạn, tắt hay xóa rule. Gia hạn / thu hồi do Infra "
                 "thực hiện trên firewall." + (f"\nXem chi tiết: {app_url}/#vpn" if app_url else "")
                 + "\n\n(Email tự động — vui lòng không trả lời.)\n")
         if "expiring" in flags and r["days_left"] is not None:

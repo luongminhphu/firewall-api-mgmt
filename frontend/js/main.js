@@ -1,4 +1,4 @@
-/* SOC Rapid Block — điểm ghép nối frontend (ES module, không build step):
+/* Firewall Management — điểm ghép nối frontend (ES module, không build step):
    khởi động sau đăng nhập (boot), điều hướng tab, phân quyền giao diện, sáng/tối, trình tự đăng nhập lúc mở trang.
    Nghiệp vụ từng màn hình nằm ở pages/*, dùng chung ở api.js / store.js / components/*. */
 import { API, api } from "./api.js";
@@ -145,7 +145,7 @@ document.addEventListener("keydown", (e) => {
 initRouter((tab, params) => {
   const btn = $(`.tab[data-tab="${tab}"]`);
   $("#page-title").textContent = btn?.querySelector("span")?.textContent.trim() || btn?.textContent.trim() || ""; // bỏ huy hiệu số
-  document.title = `${$("#page-title").textContent} · SOC Rapid Block`;
+  document.title = `${$("#page-title").textContent} · Firewall Management`;
   setNav(false);
   if (tab === "overview") loadOverview();
   if (tab === "audit") loadAudit(params);

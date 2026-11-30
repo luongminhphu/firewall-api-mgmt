@@ -28,7 +28,7 @@ KEY = "smtp.settings"
 SECURITY = ("none", "starttls", "ssl")
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 DEFAULTS = {"enabled": False, "host": "", "port": 25, "security": "starttls", "verify_tls": True, "username": "",
-            "password_enc": "", "from_addr": "", "from_name": "SOC Rapid Block"}
+            "password_enc": "", "from_addr": "", "from_name": "Firewall Management"}
 
 
 class MailError(Exception):
@@ -148,7 +148,8 @@ def _clean_header(v: str) -> str:
 
 
 def send(db: Session, to: list[str], subject: str, body: str,
-         attachments: list[tuple[str, bytes, str]] | None = None, cc: list[str] | None = None) -> None:
+         attachments: list[tuple[str, bytes, str]] | None = None, cc: list[str] | None = None,
+         reply_to: list[str] | None = None) -> None:
     """Gửi ngay một email. Ném MailError (thông điệp tiếng Việt, không chứa mật khẩu) nếu lỗi.
 
     attachments: [(tên file, nội dung, MIME type "maintype/subtype")] — vd báo cáo PDF / Excel."""
@@ -164,6 +165,9 @@ def send(db: Session, to: list[str], subject: str, body: str,
     cc = [a for a in cc or [] if valid_email(a) and a not in rcpts]
     if cc:
         msg["Cc"] = ", ".join(_clean_header(a) for a in cc)
+    rt = [a for a in reply_to or [] if valid_email(a)]
+    if rt:
+        msg["Reply-To"] = ", ".join(_clean_header(a) for a in rt)
     msg["Subject"] = _clean_header(subject)[:250]
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=cfg["from_addr"].split("@")[-1])

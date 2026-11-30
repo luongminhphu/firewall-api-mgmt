@@ -74,7 +74,7 @@ const HELP = {
   "smtp-user": "Tài khoản gửi thư (vd soc-rapid-block@hsc.com.vn). Để trống nếu relay cho phép gửi không cần đăng nhập.",
   "smtp-pass": "Mật khẩu / app password của tài khoản gửi. Mã hóa bằng MASTER_KEY, không hiển thị lại; để trống = giữ mật khẩu cũ.",
   "smtp-from": "Địa chỉ người gửi hiển thị trên thư; nên trùng tài khoản đăng nhập SMTP để không bị chặn SPF/DMARC.",
-  "smtp-from-name": "Tên hiển thị của người gửi, vd \"SOC Rapid Block\".",
+  "smtp-from-name": "Tên hiển thị của người gửi, vd \"Firewall Management\".",
   "smtp-test-to": "Nhập email của bạn rồi bấm Gửi thử để kiểm tra cấu hình ngay.",
   "nt-enabled": "Bật để gửi email nhắc hạn VPN theo các mốc bên dưới.",
   "nt-infra": "Email Infra nhận mọi thông báo hạn VPN (mỗi dòng một địa chỉ). Đại diện group chỉ nhận thư của group mình.",

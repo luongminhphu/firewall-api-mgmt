@@ -109,7 +109,7 @@ def resolve_sso(db: Session, p: dict) -> dict:
         raise sso.AuthError("Liên kết Microsoft không hợp lệ cho tài khoản này")
     if u:
         if not u.enabled:
-            raise sso.AuthError("Tài khoản đã bị khóa trong SOC Rapid Block — liên hệ quản trị viên")
+            raise sso.AuthError("Tài khoản đã bị khóa trong Firewall Management — liên hệ quản trị viên")
         um.touch_login(db, u)
         return {**p, "user": u.username, "role": u.role, "name": u.display_name or p["name"], "src": "db"}
     from ..modules.review.service import is_contact
@@ -118,7 +118,7 @@ def resolve_sso(db: Session, p: dict) -> dict:
         # Đại diện team (nhập tay trong tab Cài đặt) chưa là người dùng app → chỉ được rà soát quyền VPN của team mình
         return {**p, "role": "reviewer", "src": ""}
     if settings.USERS_STRICT:
-        raise sso.AuthError("Tài khoản chưa có trong danh sách người dùng của SOC Rapid Block")
+        raise sso.AuthError("Tài khoản chưa có trong danh sách người dùng của Firewall Management")
     if not p.get("role"):
         raise sso.AuthError(
             "Tài khoản chưa được cấp quyền: chưa có trong danh sách người dùng của app và chưa được gán App Role "

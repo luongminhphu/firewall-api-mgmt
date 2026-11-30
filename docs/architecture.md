@@ -772,3 +772,16 @@ Roadmap F1 + F2. Yêu cầu chủ sản phẩm (27/11): email sửa `SCANPORT GR
 - Còn mở (cần chủ sản phẩm quyết): bấm **Lưu** sau khi đổi máy chủ mà để trống mật khẩu vẫn giữ mật khẩu cũ cho máy chủ mới. Nhánh STARTTLS / SSL
   của kiểm tra chưa có test tự động (mock SMTP không có TLS) — thử với máy chủ thật trước khi dùng. `send` vẫn trả 500 nếu không giải mã được
   mật khẩu (MASTER_KEY đổi).
+
+## 27. Email rà soát kèm file Excel (v2.6.0, 30/11/2026)
+
+- `review.service.draft_data` dựng dữ liệu một lần cho cả thân thư và file Excel (`draft_xlsx`): sheet **Quyền cần xác nhận** (Mã mục = id mục
+  của đợt, Loại, Tên rule / tài khoản, Firewall, Người dùng, Đích, Dịch vụ, Hết hạn, Trạng thái, **Quyết định** — Data Validation 3 giá trị,
+  **Ghi chú / lý do**; mục đã quyết định điền sẵn), sheet **Người dùng VPN**. Sheet 1 khoá (không mật khẩu), chỉ hai cột cuối mở; ô chuỗi luôn
+  là văn bản (không thành công thức) và lọc ký tự điều khiển.
+- Đính kèm ở `/send`, `/test`, `/eml` (`attach_xlsx`, mặc định bật); `GET …/drafts/{scope}/xlsx` để xem trước (quản trị viên). Thư rà soát có
+  `Reply-To` = email Infra. Nhật ký bằng chứng ghi tên file + SHA-256 đầy đủ (app không lưu file; hash dùng để đối chiếu với file người nhận giữ).
+- Tên file chỉ ASCII (bỏ dấu tên group) để header tải về không lỗi.
+- Lời văn bản nháp viết lại nhẹ nhàng hơn theo yêu cầu chủ sản phẩm; "Cách phản hồi: phản hồi email này."
+- Chưa làm: nhập ngược file Excel đại diện gửi lại (cột Mã mục + Mã đợt / phạm vi trong file để làm được). Cần thử tay: Outlook giữ Reply-To khi
+  mở .eml thư nháp; nếu chưa khai email Infra thì thư trả lời về địa chỉ gửi của hệ thống.

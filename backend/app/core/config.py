@@ -153,8 +153,8 @@ class Settings:
     LOG_FORMAT: str = os.getenv("LOG_FORMAT", "text").strip().lower()
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "").strip()
 
-    APP_NAME: str = "SOC Rapid Block"
-    APP_VERSION: str = "2.5.1"
+    APP_NAME: str = "Firewall Management"
+    APP_VERSION: str = "2.6.0"
 
     @property
     def auth_modes(self) -> list[str]:

@@ -79,7 +79,7 @@ def _mail(kind: str, fw: Firewall, down_since: dt.datetime, to: list[str], now: 
     if kind == "fw_down":
         mins = int((now - down_since).total_seconds() // 60)
         subj = f"[Firewall] Mất kết nối XML API: {fw.name}"
-        body = (f"SOC Rapid Block không kết nối được XML API của firewall suốt {mins} phút "
+        body = (f"Firewall Management không kết nối được XML API của firewall suốt {mins} phút "
                 f"(từ {when(down_since)}).\n\n{head}Lỗi gần nhất: {msg[:500] or '—'}\n\n"
                 "Trong thời gian này không thể chặn / bỏ chặn IP trên firewall này. Infra vui lòng kiểm tra mạng, "
                 "dịch vụ API và tài khoản API." + foot)

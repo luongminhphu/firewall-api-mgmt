@@ -275,6 +275,7 @@ const sentCell = (x) => (x
 
 const draftBody = () => ({
   to: $("#dm-to").value, cc: $("#dm-cc").value, subject: $("#dm-subject").value.trim(), body: $("#dm-body").value,
+  attach_xlsx: $("#dm-xlsx").checked,
 });
 
 $("#rv-mail-table").addEventListener("click", async (e) => {
@@ -284,6 +285,8 @@ $("#rv-mail-table").addEventListener("click", async (e) => {
     const d = await api(`/api/review/campaigns/${mail.cid}/drafts/${encodeURIComponent(b.dataset.draft)}`);
     mail.scope = d.scope;
     mail.sent = d.sent;
+    mail.attachLine = d.attach_line || "";
+    mail.xlsxName = d.xlsx_name || "ra-soat-vpn.xlsx";
     openModal(`Email rà soát — ${d.name}`, `
       <form class="draft-form" id="draft-form" autocomplete="off">
         ${d.sent ? `<p class="alert alert--warn" role="status">Đã gửi cho group này ${esc(fmtTime(d.sent.at))} (${esc(d.sent.method)}, ${esc(d.sent.by)}${d.sent.count > 1 ? `, ${d.sent.count} lần` : ""}). Gửi lại sẽ là thư thứ ${d.sent.count + 1}.</p>` : ""}
@@ -294,6 +297,14 @@ $("#rv-mail-table").addEventListener("click", async (e) => {
         <label class="field"><span>Tiêu đề</span><input id="dm-subject" value="${esc(d.subject)}" maxlength="250" /></label>
         <label class="field"><span>Nội dung (sửa được)</span><textarea id="dm-body" rows="18">${esc(d.body)}</textarea></label>
         <p id="dm-msg" class="alert hidden" role="status"></p>
+        <div class="field"><span>Đính kèm</span>
+          <div class="row">
+            <label><input type="checkbox" id="dm-xlsx" checked /> Đính kèm file Excel</label>
+            <span class="mono tiny">${esc(d.xlsx_name || "")}</span>
+            <button class="btn btn--ghost btn--sm" type="button" id="dm-xlsx-dl">Tải xem trước</button>
+          </div>
+          <p class="tiny muted">Đại diện chọn Quyết định và ghi chú trong file rồi trả lời email kèm file. Thư trả lời gửi về email Infra (Reply-To).</p>
+        </div>
         <label class="field"><span>Gửi thử tới (xem trước thư)</span><input id="dm-test" type="text" value="${esc(/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(state.user || "") ? state.user : "")}" placeholder="email.cua.ban@hsc.com.vn" /></label>
         <p class="tiny muted">Thư thử có tiêu đề [GỬI THỬ], chỉ gửi tới địa chỉ này, không tính là đã gửi cho group.</p>
         <div class="actions">
@@ -314,6 +325,22 @@ function dmSay(text, kind) {
   el.className = `alert alert--${kind === "ok" ? "ok" : "error"}`;
 }
 
+// Bỏ/chọn đính kèm: gỡ/chèn lại đúng câu nhắc file trong nội dung (C-02).
+$("#modal").addEventListener("change", (e) => {
+  if (e.target.id !== "dm-xlsx" || !mail.attachLine) return;
+  const ta = $("#dm-body");
+  const line = `${mail.attachLine}\n`;
+  if (!e.target.checked) {
+    ta.value = ta.value.replace(line, "");
+  } else if (!ta.value.includes(mail.attachLine)) {
+    const at = ta.value.search(/^Cách phản hồi:/m);
+    const thanks = ta.value.lastIndexOf("Cảm ơn");
+    const pos = at >= 0 ? at : (thanks >= 0 ? thanks : ta.value.length);
+    const pre = pos > 0 && ta.value[pos - 1] !== "\n" ? "\n" : "";
+    ta.value = ta.value.slice(0, pos) + pre + line + ta.value.slice(pos);
+  }
+});
+
 $("#modal").addEventListener("click", async (e) => {
   if (!mail.scope || !$("#draft-form")) return;
   const url = `/api/review/campaigns/${mail.cid}/drafts/${encodeURIComponent(mail.scope)}`;
@@ -325,6 +352,20 @@ $("#modal").addEventListener("click", async (e) => {
     } catch {
       $("#dm-body").select(); // trình duyệt chặn clipboard: chọn sẵn để Ctrl+C
       dmSay("Trình duyệt không cho sao chép tự động — nội dung đã được chọn, bấm Ctrl+C.", "error");
+    }
+  } else if (e.target.id === "dm-xlsx-dl") {
+    try {
+      const res = await fetch(`${API}${url}/xlsx`, { headers: { "X-Auth-Token": state.token } });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).detail || `Lỗi ${res.status}`);
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") || "")?.[1] || mail.xlsxName;
+      const a = document.createElement("a");
+      a.href = window.URL.createObjectURL(await res.blob());
+      a.download = name;
+      a.click();
+      window.setTimeout(() => window.URL.revokeObjectURL(a.href), 5000);
+      dmSay(`Đã tải ${name} để xem trước.`, "ok");
+    } catch (ex) {
+      dmSay(ex.message, "error");
     }
   } else if (e.target.id === "dm-eml") {
     try {

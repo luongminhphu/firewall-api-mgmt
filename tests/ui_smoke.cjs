@@ -540,6 +540,19 @@ const confirmOk = async (page) => {
       (await page.inputValue("#dm-subject")).includes("ISO 27001")
       && (await page.inputValue("#dm-body")).includes("A.5.18")
       && (await page.inputValue("#dm-body")).includes("chau.nb@hsc.com.vn"));
+    const attachLine = "Infra gửi kèm file Excel";
+    chk("Email rà soát: có #dm-xlsx đang chọn + tên file .xlsx",
+      (await page.isChecked("#dm-xlsx")) && /\.xlsx/.test(await page.textContent("#draft-form .mono")));
+    const bodyOn = await page.inputValue("#dm-body");
+    await page.uncheck("#dm-xlsx");
+    const bodyOff = await page.inputValue("#dm-body");
+    await page.check("#dm-xlsx");
+    const bodyBack = await page.inputValue("#dm-body");
+    chk("Email rà soát: bỏ chọn đính kèm gỡ câu nhắc file, chọn lại chèn đúng 1 lần trước 'Cách phản hồi:'",
+      bodyOn.includes(attachLine) && !bodyOff.includes(attachLine)
+      && bodyBack.split(attachLine).length === 2 && bodyBack.indexOf(attachLine) < bodyBack.indexOf("Cách phản hồi:"));
+    const [xdl] = await Promise.all([page.waitForEvent("download"), page.click("#dm-xlsx-dl")]);
+    chk("Email rà soát: Tải xem trước → file .xlsx", xdl.suggestedFilename().endsWith(".xlsx"), xdl.suggestedFilename());
     await page.fill("#dm-body", (await page.inputValue("#dm-body")) + "\nGhi chú UI smoke");
     const sentBefore = await page.textContent("#rv-mail-table");
     chk("Email rà soát: ô 'Gửi thử tới' mặc định là email đăng nhập + có nút Gửi thử",
@@ -552,8 +565,8 @@ const confirmOk = async (page) => {
       await page.textContent("#dm-msg"));
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#dm-eml")]);
     const eml = require("fs").readFileSync(await dl.path(), "utf8");
-    const [, emlBody = ""] = eml.split(/\r?\n\r?\n/, 2).length > 1 ? [null, eml.slice(eml.search(/\r?\n\r?\n/))] : [];
-    const decoded = /Content-Transfer-Encoding: base64/i.test(eml) ? Buffer.from(emlBody.replace(/\s+/g, ""), "base64").toString("utf8") : emlBody;
+    // .eml nay là multipart (kèm .xlsx): giải mã mọi khối base64 rồi tìm chữ trong phần text
+    const decoded = eml.split(/\r?\n\r?\n/).map((blk) => (/^[A-Za-z0-9+/=\r\n]+$/.test(blk.trim()) ? Buffer.from(blk, "base64").toString("utf8") : blk)).join("\n");
     chk("Email rà soát: tải .eml thư nháp (X-Unsent) có nội dung đã sửa",
       dl.suggestedFilename().endsWith(".eml") && eml.includes("X-Unsent: 1") && decoded.includes("Ghi chú UI smoke"),
       dl.suggestedFilename());
