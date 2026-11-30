@@ -169,6 +169,41 @@ try:
     chk("lần gửi nằm trong nhật ký rà soát nối chuỗi băm, chuỗi vẫn toàn vẹn", v["ok"], v)
     chk("audit ghi lần gửi email rà soát (cả lần lỗi)", len(acts) >= 2 and {a["result"] for a in acts} == {"ok", "error"},
         [(a["result"], a["message"][:60]) for a in acts])
+    # ------------------------------------------------------------ gửi thử (chỉ tới test_to, không vào bằng chứng)
+    T = f"/api/review/campaigns/{cid}/drafts/it/test"
+    ml0 = c.get(f"/api/review/campaigns/{cid}/drafts", headers=H).json()["drafts"]
+    n0 = len(mails())
+    r = c.post(T, headers=H, json={**edited, "test_to": "infra.test@hsc.com.vn"})
+    time.sleep(0.5)
+    ms = mails()
+    msg = email.message_from_string(ms[-1]["data"], policy=email.policy.default) if len(ms) > n0 else None
+    tb = msg.get_body(preferencelist=("plain",)).get_content() if msg else ""
+    chk("gửi thử: 1 thư, RCPT chỉ test_to, không Cc, tiêu đề [GỬI THỬ], đầu thư nêu người nhận thật + nội dung gốc",
+        r.status_code == 200 and len(ms) == n0 + 1 and ms[-1]["to"] == ["infra.test@hsc.com.vn"] and msg["Cc"] is None
+        and msg["Subject"].startswith("[GỬI THỬ]") and "Khi gửi thật" in tb and "it.lead@hsc.com.vn" in tb
+        and "Ghi chú thêm của Infra." in tb, (r.text[:200], ms[-1]["to"] if ms else None))
+    chk("gửi thử: drafts[].sent không đổi", c.get(f"/api/review/campaigns/{cid}/drafts", headers=H).json()["drafts"] == ml0)
+    acts = [a for a in c.get("/api/audit", headers=H, params={"limit": 50}).json()["rows"]
+            if a["action"] == "review" and "Gửi thử" in a["message"]]
+    chk("audit có dòng Gửi thử", len(acts) == 1 and "infra.test@hsc.com.vn" in acts[0]["message"], acts)
+    chk("chuỗi băm rà soát vẫn toàn vẹn sau gửi thử", c.get("/api/review/verify", headers=V).json()["ok"])
+    n0 = len(mails())
+    r = c.post(T, headers=H, json=edited)
+    time.sleep(0.5)
+    ms = mails()
+    chk("gửi thử, test_to trống → tới email đăng nhập", r.status_code == 200 and len(ms) == n0 + 1
+        and ms[-1]["to"] == ["phu.luong@hsc.com.vn"], r.text[:200])
+    chk("test_to rác → 400", c.post(T, headers=H, json={**edited, "test_to": "rac"}).status_code == 400)
+    chk("4 địa chỉ → 400", c.post(T, headers=H, json={**edited, "test_to": "a@x.vn,b@x.vn,c@x.vn,d@x.vn"}).status_code == 400)
+    n0 = len(mails())
+    r = c.post(f"/api/review/campaigns/{cid}/drafts/ketoan/test", headers=H,
+               json={"subject": "s", "body": "nội dung", "test_to": "infra.test@hsc.com.vn"})
+    time.sleep(0.5)
+    ms = mails()
+    chk("group chưa có người nhận → vẫn gửi thử, đầu thư ghi (chưa có)", r.status_code == 200 and len(ms) == n0 + 1
+        and ": (ch" in ms[-1]["data"] and "Cc: (kh" in ms[-1]["data"], r.text[:200])  # mock SMTP làm hỏng ký tự 8bit, chỉ so phần ASCII
+    chk("viewer / reviewer không gửi thử được",
+        c.post(T, headers=V, json=edited).status_code == 403 and c.post(T, headers=R, json=edited).status_code == 403)
 finally:
     smtp_proc.terminate()
 

@@ -756,6 +756,14 @@
   },
   "status": 200
  },
+ "review_draft_test_404": {
+  "content_type": "application/json",
+  "detail": "Không tìm thấy đợt rà soát",
+  "shape": {
+   "detail": "*"
+  },
+  "status": 404
+ },
  "routes": [
   "DELETE /api/branding/logo",
   "DELETE /api/firewalls/{fw_id}",
@@ -838,7 +846,9 @@
   "POST /api/review/campaigns/{cid}/close",
   "POST /api/review/campaigns/{cid}/drafts/{scope}/eml",
   "POST /api/review/campaigns/{cid}/drafts/{scope}/send",
+  "POST /api/review/campaigns/{cid}/drafts/{scope}/test",
   "POST /api/review/items/{item_id}/decision",
+  "POST /api/settings/smtp/check",
   "POST /api/settings/smtp/test",
   "POST /api/unblock",
   "POST /api/users",
@@ -853,6 +863,24 @@
   "PUT /api/users/{uid}",
   "PUT /api/vpn/settings"
  ],
+ "smtp_check": {
+  "content_type": "application/json",
+  "shape": {
+   "elapsed_ms": "*",
+   "host": "*",
+   "ok": "*",
+   "port": "*",
+   "saved": "*",
+   "steps": [
+    {
+     "message": "*",
+     "ok": "*",
+     "step": "*"
+    }
+   ]
+  },
+  "status": 200
+ },
  "unblock": {
   "content_type": "application/json",
   "shape": {

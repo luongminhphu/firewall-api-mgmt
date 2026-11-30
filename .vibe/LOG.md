@@ -21,3 +21,7 @@
 - T-01 (Sonnet) + Gate 2 (1 Major C-12 + Minor C-13) — Opus sửa. run_e2e tắt fw-health mặc định.
 - Gate 2 T-02: BLOCK (C-14) + C-15..C-17 → T-02b.
 - T-02b (Sonnet, dừng giữa chừng do hết hạn mức nhưng đã xong; Opus tự kiểm). Gate 2 vòng 2: C-18 Accepted, C-19 thử sửa → gây race PG → hoàn tác + Deferred, C-20 Accepted. T-03 UI (Sonnet), T-04 tài liệu (Opus).
+- 2026-11-30 Vòng 5 (gửi thử email rà soát): nhánh từ main 887b503; archive alerts. PLAN.
+- Gate 1: 2 Major (C-01, C-02) + Minor C-03..C-06, Accepted.
+- T-01..T-04 xong (Sonnet). Gate 2: C-15 Major + C-16 Minor — Opus sửa.
+- T-05 (Sonnet), T-03 tài liệu (Opus) 2.5.1.

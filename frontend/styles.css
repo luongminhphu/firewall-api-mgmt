@@ -656,6 +656,7 @@ progress::-moz-progress-bar { background: var(--primary-text); border-radius: 99
 }
 
 /* ============================================================ CÀI ĐẶT === */
+.smtp-steps { list-style: none; margin: var(--s2) 0; padding: 0; }
 .smtp-test { align-items: flex-end; margin-top: auto; padding-top: var(--s4); border-top: 1px solid var(--border); }
 .smtp-test .field { flex: 1; margin: 0; }
 .card > form + *, .card .actions:last-child { margin-top: auto; }

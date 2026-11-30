@@ -256,6 +256,20 @@ const confirmOk = async (page) => {
     chk("Cài đặt: lưu SMTP, mật khẩu không hiện lại", (await page.inputValue("#smtp-pass")) === ""
       && (await page.getAttribute("#smtp-pass", "placeholder")).includes("đã lưu")
       && (await page.textContent("#smtp-state")) === "Đang tắt");
+    // Kiểm tra kết nối SMTP: tên miền .invalid không phân giải → ✗ ở bước Kết nối; host trống → 400
+    await page.click("#smtp-check");
+    await page.waitForFunction(() => !document.querySelector("#smtp-check-result").classList.contains("hidden")
+      && !document.querySelector("#smtp-check").disabled);
+    const ckTxt = await page.textContent("#smtp-check-result");
+    chk("Cài đặt: Kiểm tra kết nối SMTP báo ✗ ở bước Kết nối, nút bật lại, form không đổi",
+      ckTxt.includes("✗") && ckTxt.includes("Kiểm tra không thành công ở bước: Kết nối") && ckTxt.includes("Chưa lưu cấu hình")
+      && (await page.textContent("#smtp-check")) === "Kiểm tra kết nối"
+      && (await page.inputValue("#smtp-host")) === "smtp.example.invalid" && (await page.inputValue("#smtp-port")) === "587", ckTxt);
+    await page.fill("#smtp-host", "");
+    await page.click("#smtp-check");
+    await page.waitForFunction(() => document.querySelector("#smtp-check-result").textContent.includes("Nhập máy chủ SMTP"));
+    chk("Cài đặt: Kiểm tra kết nối với host trống báo 'Nhập máy chủ SMTP'", true);
+    await page.fill("#smtp-host", "smtp.example.invalid");
     await page.check("#nt-enabled");
     await page.fill("#nt-infra", "infra@hsc.com.vn");
     await page.click('#nt-form button[type="submit"]');
@@ -527,6 +541,15 @@ const confirmOk = async (page) => {
       && (await page.inputValue("#dm-body")).includes("A.5.18")
       && (await page.inputValue("#dm-body")).includes("chau.nb@hsc.com.vn"));
     await page.fill("#dm-body", (await page.inputValue("#dm-body")) + "\nGhi chú UI smoke");
+    const sentBefore = await page.textContent("#rv-mail-table");
+    chk("Email rà soát: ô 'Gửi thử tới' mặc định là email đăng nhập + có nút Gửi thử",
+      (await page.inputValue("#dm-test")) === "phu.luong@hsc.com.vn",
+      await page.inputValue("#dm-test"));
+    await page.click("#dm-test-send");
+    await page.waitForFunction(() => /Gửi thử không thành công|Chưa cấu hình|Đã gửi thử/.test(document.querySelector("#dm-msg").textContent));
+    chk("Email rà soát: bấm Gửi thử → #dm-msg hiện thông báo, nút bật lại, bảng 'Đã gửi' không đổi",
+      !(await page.$eval("#dm-test-send", (b) => b.disabled)) && (await page.textContent("#rv-mail-table")) === sentBefore,
+      await page.textContent("#dm-msg"));
     const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#dm-eml")]);
     const eml = require("fs").readFileSync(await dl.path(), "utf8");
     const [, emlBody = ""] = eml.split(/\r?\n\r?\n/, 2).length > 1 ? [null, eml.slice(eml.search(/\r?\n\r?\n/))] : [];

@@ -50,6 +50,10 @@ class DraftIn(_In):
     body: str = Field(min_length=1, max_length=100_000)
 
 
+class DraftTestIn(DraftIn):
+    test_to: Any = None  # người nhận thư thử; trống → email đăng nhập
+
+
 class SettingsIn(_In):
     auto_quarterly: bool | None = None
     due_days: int | None = None
@@ -233,3 +237,33 @@ def review_draft_send(cid: int, scope: str, request: Request, payload: DraftIn =
     db.commit()
     service.record_mail(db, cid, scope.lower(), "mail_smtp", to, cc, actor=p["user"])
     return {"ok": True, "message": f"Đã gửi tới {', '.join(to)}"}
+
+
+@router.post("/api/review/campaigns/{cid}/drafts/{scope}/test")
+def review_draft_test(cid: int, scope: str, request: Request, payload: DraftTestIn = Body(...),
+                      db: Session = Depends(get_session), p: dict = Depends(admin)):
+    camp = _camp(db, cid)
+    to, cc = smtp.parse_emails(payload.to or []), smtp.parse_emails(payload.cc or [])  # cho phép rỗng
+    test_to = smtp.parse_emails(payload.test_to or [])
+    if not test_to and smtp.valid_email(p["user"].lower()):
+        test_to = [p["user"].lower()]
+    if not test_to:
+        raise AppError(400, "Nhập email nhận thư thử")
+    if len(test_to) > 3:
+        raise AppError(400, "Gửi thử tối đa 3 địa chỉ")
+    ip = client_ip_of(request)
+    subject = ("[GỬI THỬ] " + " ".join(payload.subject.split()))[:250]
+    head = ("THƯ GỬI THỬ — chưa gửi cho đại diện team.\n"
+            f"Khi gửi thật: Tới: {', '.join(to) or '(chưa có)'} · Cc: {', '.join(cc) or '(không)'}\n----\n\n")
+    dest = ", ".join(test_to)
+    try:
+        smtp.send(db, test_to, subject, head + payload.body)  # không cc, không record_mail (không vào chuỗi bằng chứng)
+    except smtp.MailError as exc:
+        audit(db, action="review", fw=None, target=camp.period_key, result="error", actor=p["user"], client_ip=ip,
+              message=f"Gửi thử email rà soát {scope} tới {dest} không thành công: {exc}")
+        db.commit()
+        raise AppError(400, f"Gửi thử không thành công: {exc}") from exc
+    audit(db, action="review", fw=None, target=camp.period_key, result="ok", actor=p["user"], client_ip=ip,
+          message=f"Gửi thử email rà soát {scope} tới {dest}")
+    db.commit()
+    return {"ok": True, "message": f"Đã gửi thử tới {dest} — kiểm tra hộp thư.", "to": test_to}

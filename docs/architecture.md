@@ -758,3 +758,17 @@ Roadmap F1 + F2. Yêu cầu chủ sản phẩm (27/11): email sửa `SCANPORT GR
   `drift_remove` giả. Đảo thứ tự lưu snapshot trước nhật ký đã thử nhưng gây drift giả không ổn định trên PostgreSQL → hoãn, cần điều tra riêng.
 - Giới hạn đã biết: firewall chập chờn (< ngưỡng rồi ok) không có email; N pod → N lượt probe/chu kỳ (email không trùng nhờ state);
   tắt firewall đang báo lỗi không có email đóng; thời điểm drift = lúc phát hiện.
+
+## 26. Gửi thử email rà soát, kiểm tra kết nối SMTP (v2.5.1, 30/11/2026)
+
+- `POST /api/review/campaigns/{cid}/drafts/{scope}/test` (quản trị viên): gửi tiêu đề `[GỬI THỬ] …` + nội dung đang soạn tới `test_to`
+  (mặc định email đăng nhập, tối đa 3 địa chỉ); đầu thư ghi người nhận thật; không Cc, không `record_mail` (nhật ký chuỗi băm "đã thông báo
+  đại diện" chỉ gồm lần gửi thật), có audit (cả khi lỗi).
+- `POST /api/settings/smtp/check` (quản trị viên): kết nối → EHLO → STARTTLS → đăng nhập → NOOP → QUIT với giá trị form chưa lưu; không lưu,
+  không gửi thư; trả từng bước. **Mật khẩu đã lưu chỉ được dùng khi host / port / tài khoản trùng cấu hình đã lưu và không hạ bảo mật**
+  (không xuống `none`, không tắt kiểm tra chứng chỉ) — nếu không, bước đăng nhập báo "Nhập lại mật khẩu" và không gửi AUTH (chặn việc dùng
+  nút kiểm tra để gửi mật khẩu đã lưu tới máy chủ lạ). Audit mọi lần gọi. Tách `_merge_conn` / `_ssl_ctx` dùng chung với `update` / `send`
+  (hành vi không đổi).
+- Còn mở (cần chủ sản phẩm quyết): bấm **Lưu** sau khi đổi máy chủ mà để trống mật khẩu vẫn giữ mật khẩu cũ cho máy chủ mới. Nhánh STARTTLS / SSL
+  của kiểm tra chưa có test tự động (mock SMTP không có TLS) — thử với máy chủ thật trước khi dùng. `send` vẫn trả 500 nếu không giải mã được
+  mật khẩu (MASTER_KEY đổi).

@@ -40,6 +40,7 @@ export async function loadAudit(params) {
       autoblock_switch: "Công tắc tự động chặn",
       autoblock_decision: "Duyệt / từ chối lệnh",
       smtp_test: "Gửi thư thử",
+      smtp_check: "Kiểm tra SMTP",
       report_email: "Gửi báo cáo",
       report_export: "Xuất báo cáo",
       evidence_export: "Tải bằng chứng",
