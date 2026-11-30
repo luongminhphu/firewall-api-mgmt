@@ -628,8 +628,11 @@ Ghi mọi thao tác: ai, lúc nào, IP nào, firewall nào, kết quả. Có b�
   - mở đợt (tự mở trong 15 ngày đầu quý, hoặc mở tay); app chụp ảnh rule VPN và tài khoản mồ côi tại thời điểm mở;
   - theo dõi tiến độ từng team, quyết định thay khi cần, đóng đợt (mục chưa quyết định ghi "Không phản hồi");
   - tải **CSV bằng chứng** và **CSV cần thu hồi**; kiểm tra chuỗi băm;
-  - **soạn email cho từng group** (sửa được tiêu đề, nội dung; kèm **file Excel** các quyền VPN của group: đại diện chọn *Quyết định*
-    và ghi lý do ngay trong file rồi trả lời email kèm file — thư có Reply-To là email Infra; bỏ chọn "Đính kèm file Excel" nếu không cần),
+  - **soạn email cho từng group**: thư chỉ rà soát **tài khoản VPN** — dòng `[BẢNG TÀI KHOẢN VPN]` trong nội dung được thay bằng **bảng**
+    (STT · Tài khoản · Tên hiển thị · Firewall · Loại VPN · Trạng thái · Ghi chú) khi gửi; kèm **file Excel** một dòng / tài khoản / firewall,
+    đại diện chọn *Còn cần / Thu hồi* và ghi lý do rồi trả lời email kèm file (Reply-To là email Infra);
+  - quy đổi phản hồi sang quyết định theo rule trong app: mọi tài khoản của rule "Còn cần" → Còn cần; tất cả "Thu hồi" → Thu hồi; một phần
+    "Thu hồi" → Cần điều chỉnh (ghi tài khoản cần gỡ). Rule không gắn tài khoản nào: Infra tự rà soát và quyết định trong tab này;
     **Gửi thử** tới email của mình để xem trước trong hộp thư (tiêu đề
     `[GỬI THỬ]`, đầu thư ghi người nhận thật; chỉ gửi tới địa chỉ thử, không tính là đã gửi, không vào nhật ký bằng chứng), rồi gửi thật qua
     SMTP hoặc tải `.eml` mở bằng Outlook.
@@ -775,6 +778,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.6.1** | Email rà soát VPN chỉ rà soát **tài khoản**: bảng HTML trong thư (thay dòng `[BẢNG TÀI KHOẢN VPN]`), Excel một dòng / tài khoản / firewall với Còn cần / Thu hồi |
 | **2.6.0** | **Đổi tên app thành Firewall Management** (giao diện, email, báo cáo PDF / Excel) · Email rà soát VPN kèm **file Excel** (cột Quyết định dạng danh sách chọn + Ghi chú, các cột khác khoá) · Reply-To về email Infra · lời văn thư nhẹ nhàng hơn, tiêu đề "xác nhận quyền VPN trước …" · tải file có tên group tiếng Việt không còn lỗi |
 | **2.5.1** | Rà soát VPN: **Gửi thử** email của group tới email quản trị để xem trước · SMTP: **Kiểm tra kết nối** từng bước (không lưu, không gửi thư, không dùng mật khẩu đã lưu cho máy chủ khác) · tên máy chủ SMTP sai dạng không còn gây lỗi 500 |
 | **2.5.0** | **Cảnh báo email cho Infra**: firewall mất kết nối XML API / kết nối lại (kiểm tra định kỳ `FW_HEALTH_MINUTES`), sửa `SCANPORT GROUP` trên WebAdmin **ngoài giờ hành chính** (phát hiện trong ~5 phút) · trạng thái firewall là dữ liệu sống · sửa lỗi drift giả khi lượt quét chen với lệnh chặn / bỏ chặn · hàng đợi email không gửi trùng giữa các pod |

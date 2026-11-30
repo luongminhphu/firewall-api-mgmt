@@ -287,6 +287,8 @@ $("#rv-mail-table").addEventListener("click", async (e) => {
     mail.sent = d.sent;
     mail.attachLine = d.attach_line || "";
     mail.xlsxName = d.xlsx_name || "ra-soat-vpn.xlsx";
+    mail.tableMark = d.table_mark || "[BẢNG TÀI KHOẢN VPN]";
+    mail.tableText = d.table_text || "";
     openModal(`Email rà soát — ${d.name}`, `
       <form class="draft-form" id="draft-form" autocomplete="off">
         ${d.sent ? `<p class="alert alert--warn" role="status">Đã gửi cho group này ${esc(fmtTime(d.sent.at))} (${esc(d.sent.method)}, ${esc(d.sent.by)}${d.sent.count > 1 ? `, ${d.sent.count} lần` : ""}). Gửi lại sẽ là thư thứ ${d.sent.count + 1}.</p>` : ""}
@@ -296,6 +298,7 @@ $("#rv-mail-table").addEventListener("click", async (e) => {
         </div>
         <label class="field"><span>Tiêu đề</span><input id="dm-subject" value="${esc(d.subject)}" maxlength="250" /></label>
         <label class="field"><span>Nội dung (sửa được)</span><textarea id="dm-body" rows="18">${esc(d.body)}</textarea></label>
+        <p class="tiny muted" id="dm-mark-hint">Dòng ${esc(mail.tableMark)} sẽ được thay bằng bảng danh sách tài khoản khi gửi — giữ nguyên dòng này.</p>
         <p id="dm-msg" class="alert hidden" role="status"></p>
         <div class="field"><span>Đính kèm</span>
           <div class="row">
@@ -318,6 +321,11 @@ $("#rv-mail-table").addEventListener("click", async (e) => {
     toast(ex.message, "err");
   }
 });
+
+// Còn dòng giữ chỗ bảng tài khoản (khớp theo dòng, như backend) không?
+const hasMark = () => $("#dm-body").value.split("\n").some((l) => l.trim() === mail.tableMark);
+const NO_MARK_ERR = "Thư không có danh sách tài khoản: giữ dòng [BẢNG TÀI KHOẢN VPN] hoặc đính kèm file Excel.";
+const NO_MARK_WARN = `<p class="text-warn">Nội dung không còn dòng [BẢNG TÀI KHOẢN VPN] nên thư sẽ không có bảng tài khoản — người nhận chỉ xem được danh sách trong file Excel. Vẫn gửi?</p>`;
 
 function dmSay(text, kind) {
   const el = $("#dm-msg");
@@ -346,8 +354,11 @@ $("#modal").addEventListener("click", async (e) => {
   const url = `/api/review/campaigns/${mail.cid}/drafts/${encodeURIComponent(mail.scope)}`;
   if (e.target.id === "dm-copy") {
     const d = draftBody();
+    const lines = d.body.split("\n");
+    const i = lines.findIndex((l) => l.trim() === mail.tableMark);
+    if (i >= 0) lines[i] = mail.tableText.replace(/\n$/, "");
     try {
-      await window.navigator.clipboard.writeText(`Tiêu đề: ${d.subject}\n\n${d.body}`);
+      await window.navigator.clipboard.writeText(`Tiêu đề: ${d.subject}\n\n${lines.join("\n")}`);
       dmSay("Đã sao chép tiêu đề + nội dung.", "ok");
     } catch {
       $("#dm-body").select(); // trình duyệt chặn clipboard: chọn sẵn để Ctrl+C
@@ -368,6 +379,10 @@ $("#modal").addEventListener("click", async (e) => {
       dmSay(ex.message, "error");
     }
   } else if (e.target.id === "dm-eml") {
+    if (!hasMark()) {
+      if (!$("#dm-xlsx").checked) return dmSay(NO_MARK_ERR, "error");
+      if (!(await confirmAction({ title: "Thư không có bảng tài khoản", ok: "Vẫn tải .eml", danger: false, html: NO_MARK_WARN }))) return;
+    }
     try {
       const res = await fetch(`${API}${url}/eml`, {
         method: "POST",
@@ -391,16 +406,18 @@ $("#modal").addEventListener("click", async (e) => {
     btn.disabled = true;
     try {
       const r = await api(`${url}/test`, { method: "POST", body: { ...draftBody(), test_to: $("#dm-test").value } });
-      dmSay(r.message, "ok");
+      dmSay(r.message + (hasMark() ? "" : " (thư không có bảng vì đã xoá dòng [BẢNG TÀI KHOẢN VPN])"), "ok");
     } catch (ex) {
       dmSay(ex.message, "error");
     }
     btn.disabled = false;
   } else if (e.target.id === "dm-send") {
     const d = draftBody();
+    const noMark = !hasMark();
+    if (noMark && !d.attach_xlsx) return dmSay(NO_MARK_ERR, "error");
     if (!(await confirmAction({ title: mail.sent ? "Gửi lại email rà soát?" : "Gửi email rà soát?", ok: mail.sent ? "Gửi lại" : "Gửi email", danger: false,
       html: `<p>Gửi tới <strong>${esc(d.to)}</strong>${d.cc.trim() ? `, Cc ${esc(d.cc)}` : ""} qua máy chủ SMTP của app.</p>
-        ${mail.sent ? `<p class="text-warn">Group này đã nhận email lúc ${esc(fmtTime(mail.sent.at))} (${esc(mail.sent.method)}).</p>` : ""}` }))) return;
+        ${mail.sent ? `<p class="text-warn">Group này đã nhận email lúc ${esc(fmtTime(mail.sent.at))} (${esc(mail.sent.method)}).</p>` : ""}${noMark ? NO_MARK_WARN : ""}` }))) return;
     const btn = $("#dm-send");
     btn.disabled = true;
     try {

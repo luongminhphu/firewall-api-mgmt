@@ -149,9 +149,10 @@ def _clean_header(v: str) -> str:
 
 def send(db: Session, to: list[str], subject: str, body: str,
          attachments: list[tuple[str, bytes, str]] | None = None, cc: list[str] | None = None,
-         reply_to: list[str] | None = None) -> None:
+         reply_to: list[str] | None = None, html: str | None = None) -> None:
     """Gửi ngay một email. Ném MailError (thông điệp tiếng Việt, không chứa mật khẩu) nếu lỗi.
 
+    html: phần HTML thay thế (multipart/alternative); None = thư chữ thuần.
     attachments: [(tên file, nội dung, MIME type "maintype/subtype")] — vd báo cáo PDF / Excel."""
     cfg = _raw(db)
     if not (cfg["host"] and cfg["from_addr"]):
@@ -173,6 +174,8 @@ def send(db: Session, to: list[str], subject: str, body: str,
     msg["Message-ID"] = make_msgid(domain=cfg["from_addr"].split("@")[-1])
     msg["Auto-Submitted"] = "auto-generated"  # RFC 3834: thư tự động, không trả lời tự động
     msg.set_content(body)
+    if html:  # phải ngay sau set_content, trước add_attachment: mixed[alternative[text, html], file]
+        msg.add_alternative(html, subtype="html")
     for name, data, mime in attachments or []:
         main, _, sub = mime.partition("/")
         msg.add_attachment(data, maintype=main, subtype=sub, filename=_clean_header(name))

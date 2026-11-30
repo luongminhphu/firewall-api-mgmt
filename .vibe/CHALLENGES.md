@@ -1,19 +1,22 @@
-# CHALLENGES — Đính kèm Excel cho email rà soát
+# CHALLENGES — Email rà soát theo tài khoản, bảng HTML
 
-## C-01 [Major] D7 thoát công thức sai với openpyxl; ký tự điều khiển → IllegalCharacterError → 500
-- Accepted → không thêm dấu '; ô chuỗi ép `cell.data_type = "s"`; lọc ký tự điều khiển (openpyxl ILLEGAL_CHARACTERS_RE). Test data_type == "s" với tên bắt đầu "=" và tên có \x0b.
-## C-02 [Major] Tắt đính kèm nhưng thư vẫn nhắc file đính kèm
-- Accepted → T-02: bỏ chọn #dm-xlsx thì gỡ đúng dòng D5 khỏi #dm-body, chọn lại thì chèn lại (trước dòng "Cách phản hồi"); GET draft trả kèm `attach_line` để frontend biết chuỗi chính xác.
-## C-03 [Major] Trả lời kèm file về hộp thư hệ thống (không Reply-To)
-- Accepted → smtp.send thêm tham số `reply_to`; thư rà soát (/send, /test) và .eml đặt Reply-To = email Infra (cấu hình Thông báo) nếu có. Nêu cho người dùng.
-## C-04 [Minor] Bằng chứng ghi tên file + sha256 trong comment record_mail (dòng mới, không gãy chuỗi) — Accepted.
-## C-05 [Minor] Test khoá nguyên văn body trước/sau refactor (chỉ khác dòng D5) — Accepted.
-## C-06 [Q] Khoá sheet — Accepted: protection không mật khẩu, mở khoá cột Quyết định + Ghi chú, cho phép autoFilter, đổi độ rộng cột / cao dòng; ghi campaign id + scope vào khối đầu.
-## C-07 [Người dùng 30/11] Tiêu đề: "xác nhận {n} quyền trước {hạn}" → "xác nhận quyền VPN trước {hạn}" — T-01.
-## C-08 [Người dùng 30/11] Dòng 'Cách phản hồi: …' → 'Cách phản hồi: phản hồi email này.' — gửi bổ sung cho T-01.
-## C-09 [Người dùng 30/11] Lời văn bản nháp nhẹ nhàng, đủ ý — Opus soạn văn bản, gửi Sonnet áp dụng trong T-01; C-05 (so nguyên văn) thay bằng kiểm câu chính.
+## C-01 [Major] Quyết định theo tài khoản ↔ app ghi theo rule
+- Accepted → quy tắc quy đổi cho Infra (tài liệu README + architecture): mọi tài khoản của rule "Còn cần" → rule Còn cần; tất cả "Thu hồi" → Thu hồi;
+  một phần "Thu hồi" → Cần điều chỉnh (ghi tài khoản cần gỡ). Thành viên gán tay không thuộc rule: Infra xử lý trên firewall, ghi chú vào mục
+  của group nếu có. Câu quá hạn trong thư nói "các tài khoản chưa xác nhận".
+## C-02 [Major] Trùng username nhiều firewall → 1 dòng, trạng thái ngẫu nhiên
+- Accepted → 1 dòng / (tài khoản, firewall) dùng chung cho bảng HTML, bảng chữ, Excel; truy vấn có order_by; tài khoản không còn trên firewall: 1 dòng firewall "—".
+## C-03 [Major] Mất TABLE_MARK → thư không có danh sách
+- Accepted → so khớp theo dòng sau strip(), một hàm chung cho text + HTML, chỉ thay lần đầu; frontend: thiếu mark → hỏi xác nhận; thiếu mark VÀ không đính kèm → chặn. Backend /send cũng từ chối 400 khi thiếu mark và attach_xlsx=false. Test mark thụt lề.
+## C-04 [Major] Thứ tự MIME — set_content → add_alternative → add_attachment; test cây mixed[alternative[text,html], xlsx].
+## C-05 [Minor] Thụt lề → &nbsp;; group không có người dùng → dòng "(chưa có tài khoản VPN nào)" thay bảng rỗng; viết lại nhánh không có tài khoản.
+## C-06 [Minor] Giữ dòng "Cách phản hồi:" (điểm neo toggle + test); đổi "các quyền trên" → "các tài khoản trên".
+## C-07 [Q] Outlook .eml X-Unsent multipart có giữ HTML khi soạn — thử tay.
 
-## C-10 [Major] Gate 2: tên group có dấu → Content-Disposition latin-1 → 500 (/xlsx mới và /eml có sẵn)
-- Accepted → Opus: _filename bỏ dấu (NFKD + đ→d), chỉ ASCII; test "Kế toán Đặc biệt" → ke-toan-dac-biet.
-## C-11 [Minor] sha256 cắt 12 hex — Accepted → ghi đủ 64 hex; tài liệu ghi rõ file không lưu trong app, hash đối chiếu với file người nhận giữ.
-## C-12 [Q] Outlook có giữ Reply-To khi mở .eml X-Unsent? / infra_emails rỗng thì thư trả lời về from_addr — thử tay; ghi tài liệu. Cột Ghi chú điền sẵn comment đã có của mục: cố ý (A1).
+## C-08 [Major] Gate 2: rule không gắn tài khoản biến mất khỏi thư / Excel nhưng vẫn là mục chờ
+- Quyết định: Accepted theo hướng tài liệu — đại diện chỉ xác nhận tài khoản; rule không gắn tài khoản do Infra tự rà soát và quyết định trong tab Rà soát (ghi README + architecture). Không thêm câu vào thư (người nhận không thao tác được với rule).
+## C-09 [Minor] Gate 2 F2–F4, A1
+- F2 thư HTML lớn (Gmail cắt > 102 KB, ~120 dòng): chấp nhận — người nhận dùng Outlook.
+- F3 mark có ký tự zero-width / nhiều mark: Accepted → Opus: bỏ zero-width khi so, thay MỌI dòng mark.
+- F4 test /send thật + scope infra: Deferred (cùng đường render với /test, /eml đã kiểm).
+- A1 tài khoản ngoài phạm vi firewall ghi "Không còn tài khoản": hành vi có từ trước — ghi tài liệu.

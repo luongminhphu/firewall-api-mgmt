@@ -785,3 +785,14 @@ Roadmap F1 + F2. Yêu cầu chủ sản phẩm (27/11): email sửa `SCANPORT GR
 - Lời văn bản nháp viết lại nhẹ nhàng hơn theo yêu cầu chủ sản phẩm; "Cách phản hồi: phản hồi email này."
 - Chưa làm: nhập ngược file Excel đại diện gửi lại (cột Mã mục + Mã đợt / phạm vi trong file để làm được). Cần thử tay: Outlook giữ Reply-To khi
   mở .eml thư nháp; nếu chưa khai email Infra thì thư trả lời về địa chỉ gửi của hệ thống.
+
+## 28. Email rà soát theo tài khoản, bảng HTML (v2.6.1, 30/11/2026)
+
+Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **tài khoản VPN**; quyết định trong app vẫn theo rule (không đổi mô hình, chuỗi băm).
+- `draft_data.accounts`: một dòng / (tài khoản, firewall), có thứ tự. Bản nháp có dòng giữ chỗ `[BẢNG TÀI KHOẢN VPN]`; `render_body` thay mọi dòng
+  giữ chỗ (bỏ khoảng trắng, ký tự zero-width) bằng bảng chữ (phần text/plain) và `<table>` (phần text/html, mọi giá trị `html.escape`, style hằng).
+  Thư: `mixed[alternative[text, html], xlsx]` (`smtp.send(html=…)`, `draft_eml(html_body=…)`); các email khác vẫn text/plain.
+- `/send`, `/eml` từ chối khi không có dòng giữ chỗ và không đính kèm Excel (thư sẽ không có danh sách); giao diện cảnh báo / chặn tương ứng.
+- Excel: một sheet "Tài khoản VPN cần xác nhận", Quyết định "Còn cần / Thu hồi" + Ghi chú; khoá các cột còn lại.
+- Quy đổi sang quyết định theo rule do Infra làm (README §6.9). Rule không gắn tài khoản và tài khoản ngoài phạm vi firewall VPN (ghi "Không còn
+  tài khoản trên firewall") cần Infra tự xem xét. Thư HTML lớn có thể bị Gmail cắt (> ~120 dòng); người nhận dùng Outlook.
