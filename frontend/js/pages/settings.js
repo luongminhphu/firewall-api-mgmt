@@ -31,6 +31,7 @@ async function loadReviewSettings() {
     $("#rs-auto").checked = s.auto_quarterly;
     $("#rs-due").value = s.due_days;
     $("#rs-remind").value = s.remind_days;
+    $("#rs-cc").value = (s.security_cc || []).join("\n");
   } catch (ex) {
     toast(ex.message, "err");
   }
@@ -42,7 +43,7 @@ $("#rs-form").addEventListener("submit", async (e) => {
     await api("/api/review/settings", {
       method: "PUT",
       body: { auto_quarterly: $("#rs-auto").checked, due_days: Number($("#rs-due").value),
-              remind_days: Number($("#rs-remind").value) },
+              remind_days: Number($("#rs-remind").value), security_cc: $("#rs-cc").value },
     });
     say($("#rs-msg"), "Đã lưu cấu hình rà soát.", "ok");
   } catch (ex) {

@@ -59,6 +59,7 @@ class SettingsIn(_In):
     auto_quarterly: bool | None = None
     due_days: int | None = None
     remind_days: int | None = None
+    security_cc: Any = None
 
 
 def _camp(db: Session, cid: int) -> ReviewCampaign:

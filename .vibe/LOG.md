@@ -35,3 +35,6 @@
 - 2026-11-30 Vòng 8 (Excel rà soát đẹp, bỏ Tên hiển thị + Firewall): bỏ qua Gate 1 (đổi định dạng file, logic gộp dòng nhỏ) — Gate 2 sau code. Nhánh từ main 35f07a0.
 - Người dùng: font Arial (hoặc Aptos) → chọn Arial (có trên mọi Office); đã gửi Sonnet.
 - T-01 (Sonnet) + chỉnh bố cục (Opus, sau render LibreOffice); Gate 2: C-01 Major + Minor — Opus sửa. Tài liệu 2.6.2.
+- 2026-11-30 Vòng 9: (a) bỏ cột Tên hiển thị + Firewall khỏi bảng email (Opus, gộp dòng như Excel; test SQLite + PG pass); (b) người dùng: Cc team Security cho email rà soát → T-01 (Sonnet). Bỏ qua Gate 1 (thay đổi nhỏ, rõ).
+- T-01 Cc Security (Sonnet) xong; Opus: tài liệu 2.6.3.
+- Tìm ra nguyên nhân e2e_changelog_test chập chờn trong run_all: run_e2e.sh không chờ app cũ tắt hẳn → luồng nền app cũ ghi vào DB mới cùng đường dẫn. Sửa: trap kill + wait. run_all 2/2 sạch.

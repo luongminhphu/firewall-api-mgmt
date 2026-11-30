@@ -630,7 +630,7 @@ Ghi mọi thao tác: ai, lúc nào, IP nào, firewall nào, kết quả. Có b�
   - tải **CSV bằng chứng** và **CSV cần thu hồi**; kiểm tra chuỗi băm;
   - **soạn email cho từng group**: thư chỉ rà soát **tài khoản VPN** — dòng `[BẢNG TÀI KHOẢN VPN]` trong nội dung được thay bằng **bảng**
     (STT · Tài khoản · Tên hiển thị · Firewall · Loại VPN · Trạng thái · Ghi chú) khi gửi; kèm **file Excel** một dòng / tài khoản / firewall,
-    đại diện chọn *Còn cần / Thu hồi* và ghi lý do rồi trả lời email kèm file (Reply-To là email Infra);
+    đại diện chọn *Còn cần / Thu hồi* và ghi lý do rồi trả lời email kèm file (Reply-To là email Infra; Cc tự động gồm email Infra và email team Security khai báo ở Cài đặt › VPN & rà soát);
   - quy đổi phản hồi sang quyết định theo rule trong app: mọi tài khoản của rule "Còn cần" → Còn cần; tất cả "Thu hồi" → Thu hồi; một phần
     "Thu hồi" → Cần điều chỉnh (ghi tài khoản cần gỡ). Rule không gắn tài khoản nào: Infra tự rà soát và quyết định trong tab này;
     **Gửi thử** tới email của mình để xem trước trong hộp thư (tiêu đề
@@ -778,6 +778,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.6.3** | Bảng tài khoản trong email rà soát bỏ cột Tên hiển thị, Firewall (một dòng / tài khoản, như Excel) · **Cc team Security** tự động cho email rà soát (Cài đặt › VPN & rà soát) |
 | **2.6.2** | File Excel rà soát VPN trình bày lại: logo, font Arial, màu HSC, khối thông tin không mất chữ, bỏ cột Tên hiển thị và Firewall (một dòng / tài khoản) |
 | **2.6.1** | Email rà soát VPN chỉ rà soát **tài khoản**: bảng HTML trong thư (thay dòng `[BẢNG TÀI KHOẢN VPN]`), Excel một dòng / tài khoản / firewall với Còn cần / Thu hồi |
 | **2.6.0** | **Đổi tên app thành Firewall Management** (giao diện, email, báo cáo PDF / Excel) · Email rà soát VPN kèm **file Excel** (cột Quyết định dạng danh sách chọn + Ghi chú, các cột khác khoá) · Reply-To về email Infra · lời văn thư nhẹ nhàng hơn, tiêu đề "xác nhận quyền VPN trước …" · tải file có tên group tiếng Việt không còn lỗi |
