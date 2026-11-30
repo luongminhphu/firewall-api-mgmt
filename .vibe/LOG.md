@@ -32,3 +32,6 @@
 - 2026-11-30 Vòng 7 (email rà soát theo tài khoản, bảng HTML): người dùng chọn HTML + Email/Excel theo tài khoản. Nhánh từ main ddf0da9. PLAN.
 - Gate 1: 4 Major (C-01..C-04) + Minor, Accepted.
 - T-01, T-02 (Sonnet); Gate 2: C-08 (tài liệu), C-09 (Opus sửa mark). T-03 tài liệu 2.6.1.
+- 2026-11-30 Vòng 8 (Excel rà soát đẹp, bỏ Tên hiển thị + Firewall): bỏ qua Gate 1 (đổi định dạng file, logic gộp dòng nhỏ) — Gate 2 sau code. Nhánh từ main 35f07a0.
+- Người dùng: font Arial (hoặc Aptos) → chọn Arial (có trên mọi Office); đã gửi Sonnet.
+- T-01 (Sonnet) + chỉnh bố cục (Opus, sau render LibreOffice); Gate 2: C-01 Major + Minor — Opus sửa. Tài liệu 2.6.2.

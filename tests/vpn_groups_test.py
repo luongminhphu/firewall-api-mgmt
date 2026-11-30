@@ -17,6 +17,7 @@ sys.path.insert(0, "backend")
 from app.core.db import SessionLocal  # noqa: E402
 from app.core.security import issue_token  # noqa: E402
 
+SAMPLE = os.environ.get("REVIEW_XLSX_SAMPLE", "")  # đặt đường dẫn để xuất file mẫu xem bằng mắt
 service_xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 B = "http://127.0.0.1:8090"
 c = httpx.Client(base_url=B, timeout=60)
@@ -251,21 +252,32 @@ try:
     wb = openpyxl.load_workbook(io.BytesIO(att[0].get_content()))
     ws = wb.active
     hdr = next(r_[0].row for r_ in ws.iter_rows() if r_[0].value == "STT")
-    data_rows = [r_ for r_ in ws.iter_rows(min_row=hdr + 1) if r_[0].value is not None]
-    n_tt = len([x for x in tt.split("\n") if x.startswith("   - ")])
-    chk("xlsx: 1 sheet đúng tên, số dòng = số dòng tài khoản của thư, có dòng ghost",
-        wb.sheetnames == ["Tài khoản VPN cần xác nhận"] and len(data_rows) == n_tt
-        and any(r_[1].value == "ghost@hsc.com.vn" and "Không còn" in (r_[6].value or "") for r_ in data_rows),
+    data_rows = [r_ for r_ in ws.iter_rows(min_row=hdr + 1) if isinstance(r_[0].value, int)]
+    n_tt = len({x.split(" — ")[0] for x in tt.split("\n") if x.startswith("   - ")})
+    chk("xlsx: 1 sheet đúng tên, 7 cột đúng thứ tự (không Tên hiển thị / Firewall), 1 dòng / tài khoản, có dòng ghost",
+        wb.sheetnames == ["Tài khoản VPN"]
+        and [c_.value for c_ in ws[hdr]][:7] == ["STT", "Tài khoản", "Loại VPN", "Trạng thái", "Ghi chú hệ thống",
+                                                  "Quyết định", "Ghi chú / lý do"]
+        and len(data_rows) == n_tt
+        and any(r_[1].value == "ghost@hsc.com.vn" and "Không còn" in (r_[4].value or "") for r_ in data_rows),
         (wb.sheetnames, len(data_rows), n_tt))
+    chk("xlsx: mọi ô có giá trị dùng font Arial; đúng 1 logo",
+        all(c_.font.name == "Arial" for row in ws.iter_rows() for c_ in row if c_.value is not None)
+        and len(ws._images) == 1, [c_.coordinate for row in ws.iter_rows() for c_ in row
+                                   if c_.value is not None and c_.font.name != "Arial"][:5])
+    merged = [str(m_) for m_ in ws.merged_cells.ranges]
+    chk("xlsx: nhãn khối thông tin + tiêu đề + hướng dẫn nằm trong ô gộp",
+        all(f"A{r_}:B{r_}" in merged and f"C{r_}:G{r_}" in merged for r_ in range(5, 9))
+        and "A9:G9" in merged and "A2:G2" in merged and "A3:G3" in merged, merged)
     dvs = ws.data_validations.dataValidation
-    chk("xlsx: Data Validation 'Còn cần,Thu hồi' trên cột Quyết định (H)",
+    chk("xlsx: Data Validation 'Còn cần,Thu hồi' trên cột Quyết định (F)",
         len(dvs) == 1 and dvs[0].formula1 == '"Còn cần,Thu hồi"' and dvs[0].allow_blank
-        and "H" in str(dvs[0].sqref), [d_.formula1 for d_ in dvs])
-    chk("xlsx: sheet bảo vệ, 2 cột cuối mở khoá (nền vàng), cột khác khoá",
-        ws.protection.sheet and all(not r_[7].protection.locked and not r_[8].protection.locked
-                                    and r_[0].protection.locked and r_[1].protection.locked for r_ in data_rows)
-        and ws.cell(row=hdr + 1, column=8).fill.fgColor.rgb.endswith("FFF4CC") and ws.freeze_panes == f"A{hdr + 1}"
-        and ws.auto_filter.ref.startswith(f"A{hdr}:I"))
+        and "F" in str(dvs[0].sqref), [d_.formula1 for d_ in dvs])
+    chk("xlsx: sheet bảo vệ, F/G mở khoá (nền vàng), cột khác khoá",
+        ws.protection.sheet and all(not r_[5].protection.locked and not r_[6].protection.locked
+                                    and all(r_[i].protection.locked for i in range(5)) for r_ in data_rows)
+        and ws.cell(row=hdr + 1, column=6).fill.fgColor.rgb.endswith("FFF4CC") and ws.freeze_panes == f"A{hdr + 1}"
+        and ws.auto_filter.ref.startswith(f"A{hdr}:G"))
     # ------------------------------------------------------------ thư HTML (multipart/alternative)
     h_msg = email.message_from_string(ms[-1]["data"], policy=email.policy.default)
     chk("gửi thử: cây MIME mixed[alternative[text/plain, text/html], xlsx]",
@@ -362,10 +374,23 @@ try:
     d2 = c.get(f"/api/review/campaigns/{cid}/drafts/it", headers=H).json()
     tl = [x for x in d2["table_text"].split("\n") if "tham.nq@hsc.com.vn" in x.lower()]
     _, xb = __import__("app.modules.review.service", fromlist=["x"]).draft_xlsx(SessionLocal(), cid, "it")
-    xr = [r_ for r_ in openpyxl.load_workbook(io.BytesIO(xb)).active.iter_rows(min_row=9)
-          if (r_[1].value or "").lower() == "tham.nq@hsc.com.vn"]
-    chk("tài khoản trên 2 firewall → 2 dòng (bảng chữ + Excel), thứ tự theo firewall",
-        n_before == 1 and len(tl) == 2 and "FW-VPN " in tl[0] + " " and "FW-VPN2" in tl[1] and len(xr) == 2, (tl, len(xr)))
+    wb2 = openpyxl.load_workbook(io.BytesIO(xb))
+    xr = [r_ for r_ in wb2.active.iter_rows(min_row=12) if (r_[1].value or "").lower() == "tham.nq@hsc.com.vn"]
+    if SAMPLE:
+        open(SAMPLE, "wb").write(xb)  # file mẫu để xem bằng mắt
+    import app.modules.review.service as rsvc
+
+    _dd = rsvc.draft_data
+    rsvc.draft_data = lambda *a_, **k_: {**_dd(*a_, **k_), "accounts": [
+        {"username": '=HYPERLINK("http://x")', "display": "", "firewall": "FW", "vpn": "IPsec", "status": "Active", "note": ""}]}
+    try:
+        xe = openpyxl.load_workbook(io.BytesIO(rsvc.draft_xlsx(SessionLocal(), cid, "it")[1])).active
+    finally:
+        rsvc.draft_data = _dd
+    chk("xlsx: tên tài khoản bắt đầu '=' vẫn là chuỗi (không thành công thức)",
+        xe["B12"].data_type == "s" and xe["B12"].value.startswith("="), (xe["B12"].data_type, xe["B12"].value))
+    chk("tài khoản trên 2 firewall → 2 dòng bảng chữ, 1 dòng Excel (gộp firewall)",
+        n_before == 1 and len(tl) == 2 and "FW-VPN " in tl[0] + " " and "FW-VPN2" in tl[1] and len(xr) == 1, (tl, len(xr)))
 finally:
     smtp_proc.terminate()
 

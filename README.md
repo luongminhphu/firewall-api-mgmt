@@ -778,6 +778,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.6.2** | File Excel rà soát VPN trình bày lại: logo, font Arial, màu HSC, khối thông tin không mất chữ, bỏ cột Tên hiển thị và Firewall (một dòng / tài khoản) |
 | **2.6.1** | Email rà soát VPN chỉ rà soát **tài khoản**: bảng HTML trong thư (thay dòng `[BẢNG TÀI KHOẢN VPN]`), Excel một dòng / tài khoản / firewall với Còn cần / Thu hồi |
 | **2.6.0** | **Đổi tên app thành Firewall Management** (giao diện, email, báo cáo PDF / Excel) · Email rà soát VPN kèm **file Excel** (cột Quyết định dạng danh sách chọn + Ghi chú, các cột khác khoá) · Reply-To về email Infra · lời văn thư nhẹ nhàng hơn, tiêu đề "xác nhận quyền VPN trước …" · tải file có tên group tiếng Việt không còn lỗi |
 | **2.5.1** | Rà soát VPN: **Gửi thử** email của group tới email quản trị để xem trước · SMTP: **Kiểm tra kết nối** từng bước (không lưu, không gửi thư, không dùng mật khẩu đã lưu cho máy chủ khác) · tên máy chủ SMTP sai dạng không còn gây lỗi 500 |

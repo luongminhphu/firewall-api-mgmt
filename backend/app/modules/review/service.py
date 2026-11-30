@@ -542,66 +542,128 @@ def draft(db: Session, cid: int, scope: str) -> dict:
             "xlsx_name": _filename(camp.period_key, scope) + ".xlsx"}
 
 
+def _merge_accounts(accounts: list[dict]) -> list[dict]:
+    """Excel: một dòng / tài khoản (gộp các firewall, không phân biệt hoa thường), giữ thứ tự xuất hiện."""
+    out: dict[str, dict] = {}
+    for a in accounts:
+        m = out.setdefault(a["username"].lower(), {"username": a["username"], "vpn": [], "status": [], "gone": True})
+        m["vpn"] += [v for v in a["vpn"].split("/") if v and v not in m["vpn"]]
+        if a["status"] and a["status"] not in m["status"]:
+            m["status"].append(a["status"])
+        m["gone"] &= a["firewall"] == "—"
+        m["note"] = a["note"]
+    order = {"SSL VPN": 0, "IPsec": 1}  # thứ tự cố định: lọc (autoFilter) không tách cùng giá trị thành hai
+    return [{"username": m["username"], "vpn": "/".join(sorted(m["vpn"], key=lambda v: order.get(v, 9))), "status": ", ".join(m["status"]),
+             "note": m["note"] if m["gone"] else ""} for m in out.values()]
+
+
 def draft_xlsx(db: Session, cid: int, scope: str) -> tuple[str, bytes]:
-    """File Excel đính kèm email rà soát: một dòng / (tài khoản, firewall) + cột Quyết định (danh sách chọn) / Ghi chú
-    để đại diện điền rồi trả lời email. Cùng nguồn dữ liệu với draft(); chỉ đọc."""
+    """File Excel đính kèm email rà soát: một dòng / tài khoản + cột Quyết định (danh sách chọn) / Ghi chú để đại diện
+    điền rồi trả lời email. Cùng nguồn dữ liệu với draft(); chỉ đọc. Font Arial (có sẵn trên Office), màu HSC."""
     import io
 
     from openpyxl import Workbook
     from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-    from openpyxl.styles import Alignment, Font, PatternFill, Protection
+    from openpyxl.drawing.image import Image as XLImage
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Protection, Side
     from openpyxl.worksheet.datavalidation import DataValidation
 
-    from ..reports.xlsx import FONT, MUTED, TITLE_FONT, _table
+    from ..autoblock.settings import VN_TZ
+    from ..reports.logo import logo_png
 
     D = draft_data(db, cid, scope)
     camp, name = D["camp"], D["name"]
+    NAVY, INK, MUTE, LINE = "00468C", "0B2D5C", "5B6876", "DCE3EC"
     wb = Workbook()
-    next(st for st in wb._named_styles if st.name == "Normal").font = Font(name=FONT, size=10, color="0B2D5C")
+    next(st for st in wb._named_styles if st.name == "Normal").font = Font(name="Arial", size=10, color=INK)
     ws = wb.active
-    ws.title = "Tài khoản VPN cần xác nhận"
+    ws.title = "Tài khoản VPN"
+    ws.sheet_view.showGridLines = False
+    ws.sheet_properties.tabColor = NAVY
+    ncol = 7
+    for col, w in zip("ABCDEFG", (6, 40, 17, 17, 44, 19, 52)):
+        ws.column_dimensions[col].width = w
 
-    def put(sheet, cell, v):  # ô chuỗi: lọc ký tự điều khiển + ép kiểu chuỗi, không bao giờ thành công thức
-        cell = sheet[cell] if isinstance(cell, str) else cell
+    def F(size=10, bold=False, color=INK):
+        return Font(name="Arial", size=size, bold=bold, color=color)
+
+    def put(cell, v, font=None, **al):  # ô chuỗi: lọc ký tự điều khiển + ép kiểu chuỗi, không bao giờ thành công thức
+        cell = ws[cell] if isinstance(cell, str) else cell
         cell.value = ILLEGAL_CHARACTERS_RE.sub("", v) if isinstance(v, str) else v
         if isinstance(v, str):
             cell.data_type = "s"
+        cell.font = font or F()
+        cell.alignment = Alignment(vertical="center", **al)
         return cell
 
-    put(ws, "A1", f"Rà soát tài khoản VPN — {name}").font = TITLE_FONT
-    head = [("Group", name), ("Đợt", camp.name), ("Mã đợt / phạm vi", f"{cid} / {scope}"),
-            ("Hạn trả lời", D["due"]),
-            ("Hướng dẫn", "Chọn Quyết định (Còn cần / Thu hồi) và ghi lý do ở các ô tô vàng, "
-                          "rồi trả lời email kèm file này.")]
-    for r, (k, v) in enumerate(head, 2):
-        put(ws, f"A{r}", k).font = MUTED
-        put(ws, f"B{r}", v)
-    hdr = 8
-    rows = [[ILLEGAL_CHARACTERS_RE.sub("", v) for v in (a["username"], a["display"], a["firewall"], a["vpn"],
-                                                          a["status"], a["note"])] for a in D["accounts"]]
-    rows = [[n, *r, "", ""] for n, r in enumerate(rows, 1)]
-    heads = ["STT", "Tài khoản", "Tên hiển thị", "Firewall", "Loại VPN", "Trạng thái", "Ghi chú hệ thống",
-             "Quyết định", "Ghi chú / lý do"]
-    _table(ws, hdr, heads, rows, [6, 34, 26, 20, 16, 14, 40, 18, 40])
-    yellow = PatternFill("solid", fgColor="FFF4CC")
-    for r_i, vals in enumerate(rows, hdr + 1):
-        for c, v in enumerate(vals, 1):
-            cell = ws.cell(row=r_i, column=c)
-            if isinstance(v, str):
-                put(ws, cell, v)
-            if c >= 8:
-                cell.fill, cell.protection = yellow, Protection(locked=False)
-                cell.alignment = Alignment(vertical="top", wrap_text=True)
-    for c in (8, 9):
-        ws.cell(row=hdr, column=c).fill = PatternFill("solid", fgColor="B8860B")
+    # logo + tiêu đề
+    png, w, h, _ = logo_png(db)
+    im = XLImage(io.BytesIO(png))
+    scale = min(40 / h, 160 / w)  # cao ≤ 40, rộng ≤ 160, giữ tỉ lệ (logo ngang không bị méo)
+    im.height, im.width = max(1, round(h * scale)), max(1, round(w * scale))
+    ws.add_image(im, "A1")
+    # kiểu giấy tiêu đề: logo một dòng riêng (rộng hẹp tuỳ logo, không đè chữ), tiêu đề + phụ đề ngay dưới
+    ws.row_dimensions[1].height, ws.row_dimensions[2].height, ws.row_dimensions[3].height = 34, 26, 18
+    put("A2", "Rà soát tài khoản VPN", F(16, True, NAVY))
+    put("A3", f"Group {name} · {camp.name}", F(11, False, MUTE))
+    for r in (2, 3):
+        ws.merge_cells(f"A{r}:G{r}")
+    # khối thông tin: nhãn gộp A:B, giá trị gộp C:G (không bao giờ bị cắt chữ)
+    for r, (k, v) in enumerate([("Group", name), ("Đợt rà soát", camp.name), ("Hạn trả lời", D["due"]),
+                                ("Mã đợt / phạm vi", f"{cid} / {scope}")], 5):
+        put(f"A{r}", k, F(10, True, MUTE))
+        put(f"C{r}", v, F(10), wrap_text=True)
+        ws.merge_cells(f"A{r}:B{r}")
+        ws.merge_cells(f"C{r}:G{r}")
+        ws.row_dimensions[r].height = 18
+    put("A9", "Chọn Quyết định (Còn cần / Thu hồi) ở cột tô vàng và ghi lý do nếu Thu hồi, rồi trả lời email kèm file "
+              "này. Các cột khác đã khoá.", F(10, False, NAVY), wrap_text=True, indent=1)
+    ws["A9"].fill = PatternFill("solid", fgColor="E8F0FB")
+    ws.merge_cells("A9:G9")
+    ws.row_dimensions[9].height = 36
+
+    # bảng
+    hdr = 11
+    side = Side(style="thin", color=LINE)
+    box = Border(left=side, right=side, top=side, bottom=side)
+    heads = ["STT", "Tài khoản", "Loại VPN", "Trạng thái", "Ghi chú hệ thống", "Quyết định", "Ghi chú / lý do"]
+    for c, t in enumerate(heads, 1):
+        cell = put(ws.cell(row=hdr, column=c), t, F(10, True, "FFFFFF"), horizontal="center" if c == 1 else None,
+                   indent=0 if c == 1 else 1, wrap_text=True)
+        cell.fill, cell.border = PatternFill("solid", fgColor=NAVY), box
+    ws.row_dimensions[hdr].height = 28
+    rows = _merge_accounts(D["accounts"])
+    for n, a in enumerate(rows, 1):
+        r = hdr + n
+        for c, v in enumerate([n, a["username"], a["vpn"], a["status"], a["note"], "", ""], 1):
+            cell = put(ws.cell(row=r, column=c), v, horizontal="center" if c == 1 else None,
+                       indent=0 if c == 1 else 1, wrap_text=True)  # chừa lề trái, chữ không dính viền
+            cell.border = box
+            if c >= 6:
+                cell.fill, cell.protection = PatternFill("solid", fgColor="FFF4CC"), Protection(locked=False)
+                cell.border = Border(*(Side(style="thin", color="C9A227"),) * 4)
+            elif n % 2 == 0:
+                cell.fill = PatternFill("solid", fgColor="F5F8FC")
+        ws.row_dimensions[r].height = 34 if len(a["note"]) > 40 or len(a["status"]) > 15 else 22  # chữ dài xuống 2 dòng
+    last = hdr + max(len(rows), 1)
     if rows:
-        dv = DataValidation(type="list", formula1='"Còn cần,Thu hồi"', allow_blank=True)
-        dv.add(f"H{hdr + 1}:H{hdr + len(rows)}")
+        dv = DataValidation(type="list", formula1='"Còn cần,Thu hồi"', allow_blank=True,
+                            promptTitle="Quyết định", prompt="Chọn Còn cần hoặc Thu hồi", showInputMessage=True)
+        dv.add(f"F{hdr + 1}:F{last}")
         ws.add_data_validation(dv)
+    now = dt.datetime.now(dt.timezone.utc).astimezone(VN_TZ).strftime("%d/%m/%Y %H:%M")
+    put(f"A{last + 2}", f"Lập bởi Firewall Management lúc {now} (giờ Việt Nam)", F(9, False, MUTE))
+
     ws.freeze_panes = ws.cell(row=hdr + 1, column=1)
-    ws.auto_filter.ref = f"A{hdr}:I{hdr + max(len(rows), 1)}"
+    ws.auto_filter.ref = f"A{hdr}:G{last}"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth, ws.page_setup.fitToHeight = 1, 0
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    ws.print_title_rows = f"{hdr}:{hdr}"
+    ws.page_margins.left = ws.page_margins.right = ws.page_margins.top = ws.page_margins.bottom = 0.4
     ws.protection.sheet = True  # không mật khẩu: chống sửa nhầm, không phải bảo mật
     ws.protection.autoFilter = ws.protection.formatColumns = ws.protection.formatRows = False
+    ws.protection.selectUnlockedCells = False
     buf = io.BytesIO()
     wb.save(buf)
     return _filename(camp.period_key, scope) + ".xlsx", buf.getvalue()
