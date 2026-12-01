@@ -671,7 +671,7 @@ Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên
 
 **Tạo credential license** (chỉ đọc; app không gia hạn hay sửa license):
 
-- **Sophos Central**: *Global Settings › API Credentials › Add Credential* (cần quyền **Super Admin**), vai trò chỉ đọc. Nhập Client ID / Client Secret ở *Cài đặt › License*. Chỉ hỗ trợ credential cấp tenant.
+- **Sophos Central**: *Global Settings › API Credentials › Add Credential* (cần quyền **Super Admin**), vai trò chỉ đọc. Nhập Client ID / Client Secret ở *Cài đặt › License*. Hỗ trợ credential cấp tenant, organization (Fusion Enterprise) và partner: app tự liệt kê các tenant rồi đọc license từng tenant.
 - **WatchGuard Cloud**: *Administration › Managed Access* tạo Access ID (cần vai trò Owner / Administrator, nên dùng Access ID **chỉ đọc**). Nhập Base URL (`https://api.<region>.cloud.watchguard.com`), Account ID, Access ID, Password và API Key. Tài khoản Subscriber chưa xác minh gọi được endpoint này; không được thì nhập tay.
 - **Kênh Teams / Discord** nhập ở thẻ *Kênh thông báo* (webhook Workflows hoặc `https://discord.com/api/webhooks/…`), có nút **Gửi thử**.
 
@@ -794,6 +794,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.7.1** (01/12/2026) | Sửa đồng bộ Sophos Central với credential cấp **organization / partner** (trước chỉ nhận cấp tenant, báo "Chỉ hỗ trợ credential cấp tenant"): tự liệt kê tenant rồi đọc license từng tenant |
 | **2.7.0** (01/12/2026) | **Quản lý license firewall**: tab *License* (Sophos Central, WatchGuard Cloud, nhập tay), đồng bộ định kỳ chỉ đọc, nhắc gia hạn qua Email / Teams / Discord · kênh chat dùng chung (Cài đặt › Email & thông báo) · outbox có cột kênh · thẻ License trên Tổng quan |
 | **2.6.3** | Bảng tài khoản trong email rà soát bỏ cột Tên hiển thị, Firewall (một dòng / tài khoản, như Excel) · **Cc team Security** tự động cho email rà soát (Cài đặt › VPN & rà soát) |
 | **2.6.2** | File Excel rà soát VPN trình bày lại: logo, font Arial, màu HSC, khối thông tin không mất chữ, bỏ cột Tên hiển thị và Firewall (một dòng / tài khoản) |

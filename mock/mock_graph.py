@@ -11,6 +11,7 @@ Chạy: python mock/mock_graph.py --port 4470
 - GET  /v1.0/chats/{chat_id}/members  thành viên group chat · POST /_members đặt danh sách (deny=true → 403)
 - Sophos Central giả lập (tiền tố /_sophos): POST /_sophos/id/api/v2/oauth2/token (client_secret "sophos-secret") ·
   GET /_sophos/api/whoami/v1 · GET /_sophos/api/licenses/v1/licenses/firewalls (phân trang thật, mặc định ≤2 thiết bị/trang) ·
+  GET /_sophos/api/{organization|partner}/v1/tenants ·
   POST /_sophos/_set {"devices","fail":401|500,"empty","short","page_cap","id_type","no_total","drop":serial,"reset"} · GET /_sophos/_calls
 - WatchGuard Cloud giả lập (tiền tố /_wg): POST /_wg/oauth/token (Basic wg-id:wg-pass) ·
   GET /_wg/rest/platform/allocation/v2/{account}/assets/summary/firebox (WatchGuard-API-Key "wg-key"; offset/limit) ·
@@ -294,7 +295,19 @@ def _sophos_auth(request: Request) -> None:
 @app.get("/_sophos/api/whoami/v1")
 def sophos_whoami(request: Request):
     _sophos_auth(request)
-    return {"id": "tenant-1111", "idType": SOPHOS["id_type"], "apiHosts": {"global": "https://evil.example", "dataRegion": "https://evil.example"}}
+    wid = {"organization": "org-2222", "partner": "partner-3333"}.get(SOPHOS["id_type"], "tenant-1111")
+    return {"id": wid, "idType": SOPHOS["id_type"], "apiHosts": {"global": "https://evil.example", "dataRegion": "https://evil.example"}}
+
+
+@app.get("/_sophos/api/{kind}/v1/tenants")
+def sophos_tenants(kind: str, request: Request, page: int = 1):
+    """Credential organization / partner: 1 tenant duy nhất, header X-Organization-ID / X-Partner-ID bắt buộc."""
+    _sophos_auth(request)
+    need = {"organization": ("x-organization-id", "org-2222"), "partner": ("x-partner-id", "partner-3333")}.get(kind)
+    if not need or request.headers.get(need[0]) != need[1]:
+        raise HTTPException(403, detail={"errorCode": "forbidden"})
+    items = [{"id": "tenant-1111", "name": "HSC", "apiHost": "https://evil.example"}] if page == 1 else []
+    return {"pages": {"current": page, "size": 100, "total": 1, "items": 1, "maxSize": 100}, "items": items}
 
 
 @app.get("/_sophos/api/licenses/v1/licenses/firewalls")
