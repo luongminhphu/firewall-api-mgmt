@@ -34,7 +34,7 @@ def chk(name, cond, extra=""):
 H = {"X-Auth-Token": c.post("/api/auth/header", headers={"X-SRB-UPN": "phu.luong@hsc.com.vn"}).json()["token"]}
 V = {"X-Auth-Token": c.post("/api/auth/header", headers={"X-SRB-UPN": "xem@hsc.com.vn"}).json()["token"]}
 mk.post("/_vpn/reset")
-mk.post("/_vpn/rule", params={"name": "HR team testing HRIS - expire 31/12/2026", "action": "remove"})  # hr.test1 → mồ côi
+mk.post("/_vpn/rule", params={"name": "HR team testing HRIS - expire 31/07/2027", "action": "remove"})  # hr.test1 → mồ côi
 fid = c.post("/api/firewalls", headers=H, json={"name": "FW-VPN", "host": "127.0.0.1", "port": 4460,
                                                 "username": "apiadmin", "password": "Sophos@123"}).json()["id"]
 c.post("/api/vpn/sync", headers=H, json={"firewall_ids": [fid]})

@@ -54,12 +54,18 @@ Thứ tự ưu tiên tính theo giá trị cho Infra Manager trên công sức b
 | F3 | **Thời hạn chặn (TTL)**, tuỳ chọn cho mỗi lần chặn: tự gỡ khi hết hạn, có danh sách sắp hết hạn | Group không phình mãi; IP động của nhà mạng không bị chặn vĩnh viễn | Không (xoá IP Host do app tạo đã được phép) | TB, cần schema `expires_at` và job định kỳ |
 | F4 | **Ngưỡng kích thước group**: cảnh báo khi `total` vượt mức cấu hình | Tránh chạm giới hạn object của SFOS (cần đối chiếu tài liệu Sophos) | Không | Nhỏ |
 | F5 | **Báo cáo tháng cho quản lý** (PDF tự gửi ngày 1): số IP, tỉ lệ tự động, thời gian phản ứng, VPN hết hạn, tiến độ rà soát, sức khoẻ firewall | Tài liệu báo cáo lãnh đạo và auditor, không phải làm tay | Không | TB (tái dùng `modules/reports`) |
-| F6 | **Theo dõi firmware / HA / license / chứng chỉ** của từng firewall (chỉ đọc) | Lên kế hoạch nâng cấp, gia hạn | **[P]** cần `Get` thêm entity hệ thống | TB |
+| F6 | **Theo dõi firmware / HA / license / chứng chỉ** của từng firewall (chỉ đọc) | Lên kế hoạch nâng cấp, gia hạn | license ✅ 2.7.0 qua cloud API (không cần [P]); firmware / HA / chứng chỉ vẫn **[P]** cần `Get` thêm entity hệ thống | TB |
 | F7 | **Sao lưu cấu hình định kỳ (chỉ đọc)** và so sánh khác biệt | Khôi phục nhanh, có bằng chứng thay đổi | **[P]**, dữ liệu nhạy cảm, phải mã hoá | Lớn |
 | F8 | **Quy trình xin / gia hạn quyền VPN** (đại diện team đề xuất, Infra duyệt; app chỉ ghi nhận và nhắc, không sửa firewall) | Khép vòng ISO A.5.18: cấp quyền, rà soát, thu hồi | Không (VPN vẫn chỉ đọc) | Lớn |
 | F9 | **Xuất chỉ số Prometheus `/metrics`** (job lỗi, độ trễ firewall, lệnh chờ duyệt) | Đưa vào hệ giám sát sẵn có của Infra (Grafana) | Không | Nhỏ |
 
 **Đề xuất thứ tự:** ~~L1~~ (xong 2.3.0) → ~~L2~~ (xong 2.4.0) → ~~F1 + F2~~ (xong 2.5.0) → L3 → F3 → F5. Các mục **[P]** cần chủ sản phẩm duyệt riêng.
+
+## 4b. Việc kỹ thuật còn lại sau 2.7.0
+
+- Chuẩn hoá `detail` 422 dạng mảng ở `frontend/js/api.js`.
+- Mock VPN (`mock/vpn_data.py`) dùng ngày tương đối thay vì ngày cố định, để test không đỏ khi tới gần hạn.
+- `valid_reply_url` của autoblock chưa giới hạn host như kênh chat mới (C-03).
 
 ## 5. Việc người vận hành nên kiểm trên production
 

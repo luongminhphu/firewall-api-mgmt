@@ -664,6 +664,55 @@
   },
   "status": 404
  },
+ "license_settings": {
+  "content_type": "application/json",
+  "shape": {
+   "channels": {
+    "discord": "*",
+    "email": "*",
+    "teams": "*"
+   },
+   "emails": [],
+   "enabled": "*",
+   "expired_weekly": "*",
+   "reminder_days": [
+    "*"
+   ],
+   "sophos": {
+    "client_id": "*",
+    "enabled": "*",
+    "has_client_secret": "*"
+   },
+   "state": {},
+   "watchguard": {
+    "access_id": "*",
+    "account_id": "*",
+    "base_url": "*",
+    "enabled": "*",
+    "has_api_key": "*",
+    "has_password": "*"
+   }
+  },
+  "status": 200
+ },
+ "licenses": {
+  "content_type": "application/json",
+  "shape": {
+   "items": [],
+   "sources": {
+    "sophos": "*",
+    "watchguard": "*"
+   },
+   "state": {},
+   "summary": {
+    "active": "*",
+    "expired": "*",
+    "expiring": "*",
+    "perpetual": "*"
+   }
+  },
+  "status": 200
+ },
  "logo_bad_mime": {
   "content_type": "application/json",
   "detail": "Logo phải là PNG, JPEG, WebP hoặc SVG",
@@ -727,6 +776,22 @@
   },
   "status": 401
  },
+ "notify_chat": {
+  "content_type": "application/json",
+  "shape": {
+   "has_discord": "*",
+   "has_teams": "*",
+   "teams_host": "*"
+  },
+  "status": 200
+ },
+ "notify_outbox": {
+  "content_type": "application/json",
+  "shape": {
+   "emails": []
+  },
+  "status": 200
+ },
  "parse": {
   "content_type": "application/json",
   "shape": {
@@ -775,6 +840,7 @@
  "routes": [
   "DELETE /api/branding/logo",
   "DELETE /api/firewalls/{fw_id}",
+  "DELETE /api/licenses/{lid}",
   "DELETE /api/users/{uid}",
   "GET /",
   "GET /api/audit",
@@ -802,6 +868,8 @@
   "GET /api/group-cache",
   "GET /api/health",
   "GET /api/jobs/{job_id}",
+  "GET /api/licenses",
+  "GET /api/notify/chat",
   "GET /api/notify/contacts/suggest",
   "GET /api/notify/outbox",
   "GET /api/notify/settings",
@@ -818,6 +886,7 @@
   "GET /api/review/my",
   "GET /api/review/settings",
   "GET /api/review/verify",
+  "GET /api/settings/license",
   "GET /api/settings/smtp",
   "GET /api/users",
   "GET /api/vpn/accounts",
@@ -846,8 +915,11 @@
   "POST /api/firewalls",
   "POST /api/firewalls/test-all",
   "POST /api/firewalls/{fw_id}/test",
+  "POST /api/licenses",
+  "POST /api/licenses/sync",
   "POST /api/login",
   "POST /api/me/password",
+  "POST /api/notify/chat/test",
   "POST /api/notify/run",
   "POST /api/parse",
   "POST /api/reports/email",
@@ -865,9 +937,12 @@
   "PUT /api/autoblock/settings",
   "PUT /api/branding/logo",
   "PUT /api/firewalls/{fw_id}",
+  "PUT /api/licenses/{lid}",
+  "PUT /api/notify/chat",
   "PUT /api/notify/contacts",
   "PUT /api/notify/settings",
   "PUT /api/review/settings",
+  "PUT /api/settings/license",
   "PUT /api/settings/smtp",
   "PUT /api/users/{uid}",
   "PUT /api/vpn/settings"

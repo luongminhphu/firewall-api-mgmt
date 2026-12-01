@@ -22,7 +22,7 @@ CASES = [
     ("THAM.NQ expire 23/04/2027", "", "THAM.NQ", D(2027, 4, 23), "ok"),
     ("RMS RESEARCH - CHAU.NB expire 19/10/2027", "RMS RESEARCH", "CHAU.NB", D(2027, 10, 19), "ok"),
     ("RMS RESEARCH - NHAN.NDT 30/06/2027", "RMS RESEARCH", "NHAN.NDT", D(2027, 6, 30), "ok"),
-    ("HR team testing HRIS - expire 31/12/2026", "HR team testing HRIS", "", D(2026, 12, 31), "ok"),
+    ("HR team testing HRIS - expire 31/07/2027", "HR team testing HRIS", "", D(2027, 7, 31), "ok"),
     ("VPN - RMS RESEARCH GROUP access Factset Server", "RMS RESEARCH", "", None, "none"),
     # biến thể
     ("THAM.NQ expire 3/4/2027", "", "THAM.NQ", D(2027, 4, 3), "ok"),               # d/m/yyyy

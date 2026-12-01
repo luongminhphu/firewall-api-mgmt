@@ -163,6 +163,10 @@ _png = "data:image/png;base64," + _b64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 3
 call("logo_png", "PUT", "/api/branding/logo", headers=H, json={"data_url": _png})
 call("logo_get", "GET", "/api/branding/logo")
 call("logo_delete", "DELETE", "/api/branding/logo", headers=H)
+call("licenses", "GET", "/api/licenses", headers=H)
+call("license_settings", "GET", "/api/settings/license", headers=H)
+call("notify_chat", "GET", "/api/notify/chat", headers=H)
+call("notify_outbox", "GET", "/api/notify/outbox", headers=H)
 call("fw_delete", "DELETE", f"/api/firewalls/{fid}", headers=H)
 
 # ------------------------------------------------------------------ so sánh

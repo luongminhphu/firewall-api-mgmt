@@ -16,6 +16,7 @@ import { loadUsers } from "./pages/users.js";
 import { loadReports } from "./pages/reports.js";
 import { loadReview } from "./pages/review.js";
 import { loadSettings } from "./pages/settings.js";
+import { loadLicenses } from "./pages/licenses.js";
 import { loadVpn } from "./pages/vpn.js";
 import { HASH_RE, initRouter, setDefaultTab, showInitial } from "./router.js";
 import { autoSso, initLogin, logout, sess, setAfterLogin, showLoginError, tryHeaderSso } from "./session.js";
@@ -153,6 +154,7 @@ initRouter((tab, params) => {
   if (tab === "groups") loadGroupsForSelectedFw(params);
   if (tab === "users") loadUsers();
   if (tab === "vpn") loadVpn(params);
+  if (tab === "licenses") loadLicenses(params);
   if (tab === "settings") loadSettings();
   if (tab === "review") loadReview();
   if (tab === "autoblock") loadAutoblock();

@@ -247,7 +247,7 @@ DATE  := d{1,2} / d{1,2} / d{4}   (dd/mm/yyyy, cũng chấp nhận - . làm dấ
 | `THAM.NQ expire 23/04/2027` | — | THAM.NQ | 2027-04-23 |
 | `RMS RESEARCH - CHAU.NB expire 19/10/2027` | RMS RESEARCH | CHAU.NB | 2027-10-19 |
 | `RMS RESEARCH - NHAN.NDT 30/06/2027` | RMS RESEARCH | NHAN.NDT | 2027-06-30 |
-| `HR team testing HRIS - expire 31/12/2026` | HR team testing HRIS | — | 2026-12-31 |
+| `HR team testing HRIS - expire 31/07/2027` | HR team testing HRIS | — | 2027-07-31 |
 | `VPN - RMS RESEARCH GROUP access Factset Server` | VPN | — | — (`none`) |
 | `ABC expire 31/02/2027` | — | — | lỗi → trạng thái *Không đọc được tên* |
 
@@ -812,3 +812,37 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   địa chỉ đã ở To. Người gửi vẫn sửa được Cc trong hộp soạn.
 
 - Test: `tests/run_e2e.sh` chờ app và mock tắt hẳn khi kết thúc (trước đây chỉ kill) — app cũ còn chạy luồng nền từng ghi vào DB của bộ test kế tiếp (cùng `/tmp/sb_t.db`), gây drift giả chập chờn trong `e2e_changelog_test` khi chạy `run_all.sh`.
+
+## 31. Quản lý license firewall (v2.7.0, 01/12/2026)
+
+- **Mục tiêu**: một trang cho quản trị viên thấy license / subscription của firewall Sophos và WatchGuard, ngày hết hạn, số ngày còn lại; app nhắc gia hạn qua Email, Teams, Discord. **Chỉ đọc**, không gia hạn hay mua.
+- **Nguồn dữ liệu** (D1–D3):
+  - Sophos: Sophos Central Licensing API (`id.sophos.com` lấy token client_credentials, `whoami/v1` xác định tenant, `licenses/v1/licenses/firewalls` phân trang 100 dòng, header `X-Tenant-ID`). Host cố định, không đi theo `apiHosts` do API trả về (chống SSRF). Chỉ hỗ trợ credential cấp tenant.
+  - WatchGuard: WatchGuard Cloud API (`/oauth/token` Basic, `.../assets/summary/firebox`, header `WatchGuard-API-Key`). `base_url` phải khớp `^https://api\.[a-z0-9-]+\.cloud\.watchguard\.com$`. **Rủi ro**: tài liệu gọi endpoint này là "Inventory Summary for a Service Provider"; chưa xác minh tài khoản Subscriber gọi được.
+  - Nhập tay (`source=manual`): dự phòng khi cloud không trả dữ liệu hoặc thiết bị chưa đăng ký cloud. Đồng bộ cloud không bao giờ xoá hay ghi đè dòng manual; chỉ sửa / xoá được dòng manual.
+- **Vì sao không dùng XML API**: SFOS 21.5 / 22.0 không có entity license. Vì vậy **`policy.py` không đổi**, allowlist lệnh ghi lên firewall giữ nguyên.
+- **Dữ liệu**:
+  - Bảng `firewall_license`: `vendor`, `source` (central / wgcloud / manual), `serial` (NOT NULL, mặc định rỗng), `device_name`, `model`, `license_key` (id license, dự phòng `product|end_date`), `product`, `license_type`, `start_date`, `end_date` (ISO), `perpetual`, `note`, `last_seen_at`, `synced_at`. UNIQUE `(source, serial, license_key)`.
+  - Cột `email_outbox.channel` (`email` mặc định, `teams`, `discord`; `server_default='email'`). Tự thêm khi khởi động, chạy được SQLite và PostgreSQL.
+- **Cấu hình**: `AppSetting "license.settings"` (bật / tắt, mốc nhắc 60/30/14/7/1, nhắc tuần sau hạn, email, kênh) và `"license.state"` (`last_ok_at`, `last_error`, `count` từng nguồn). Client secret Sophos, password và API key WatchGuard mã hoá AES-256-GCM; API GET chỉ trả `has_*`. Lỗi cloud chỉ ghi mã HTTP hoặc tên lớp exception, logger `httpx` / `httpcore` đặt WARNING.
+- **Kênh chat dùng chung** `notify.chat` (`AppSetting "notify.chat"`): URL Teams (host `*.logic.azure.com` / `*.powerplatform.com`) và Discord (`discord.com` / `discordapp.com`, path `/api/webhooks/<số>/<token>`, không userinfo, không port) mã hoá, có nút Gửi thử. `follow_redirects=False`, timeout 10 giây. Discord gửi kèm `allowed_mentions: {"parse": []}`, cắt ≤ 2000 ký tự; Teams tách mỗi dòng thành một TextBlock (tối đa 40). `http://127.0.0.1` / `localhost` chỉ khi `NOTIFY_ALLOW_HTTP_LOCAL=1` (test).
+- **Outbox theo kênh** (D7): dùng lại dedupe, lùi dần, khoá `outbox-deliver`. SMTP tắt thì thư email nằm chờ nhưng tin chat vẫn gửi. Kênh chưa có URL thì tin chờ, không tốn lượt thử. Dòng chat có `to_addrs=""`, URL không nằm trong `to_addrs` / `ref_json`.
+- **Quy tắc đồng bộ** (job `license-sync`, mỗi `LICENSE_SYNC_HOURS` giờ, mặc định 12; khoá `jobs.lock("license-sync", blocking=False)` dùng chung với nút "Đồng bộ ngay"; không cache token; hạn 120 giây mỗi nguồn):
+  - Chỉ xoá dòng của nguồn không còn xuất hiện khi đọc **đủ** (số dòng bằng tổng API báo; không có tổng thì đọc tới trang rỗng). Lỗi hoặc dở dang thì không xoá, giữ dữ liệu cũ (C-04, C-18).
+  - API trả 0 dòng mà trước đó có dữ liệu: không xoá, không cập nhật `last_ok_at`, state ghi "API trả 0 dòng, giữ dữ liệu cũ".
+  - Ngày sai định dạng từ cloud, khoá trùng, lệch số lượng dự kiến: `CloudError`, không ghi gì. Dòng có serial rỗng bị bỏ qua và ghi `warning` (C-17, C-19, C-20). `base_url` được kiểm lại ngay lúc gọi.
+- **Kế hoạch nhắc** (`license/planner.py`, hàm thuần, chạy như một bước của `notify.run_cycle`):
+  - Mốc nhắc dùng `bucket()` của notify. Gom theo (vendor, serial, product) và lấy kỳ có `end_date` dài nhất, nên gói đã gia hạn thì không nhắc kỳ cũ; nhóm có dòng vĩnh viễn hoặc không hạn thì bỏ cả nhóm.
+  - Sau khi hết hạn nhắc mỗi tuần, **tối đa 8 tuần** (chỉ số tuần `(-days - 1) // 7`); license `trial` chỉ nhắc theo mốc, không nhắc sau hạn.
+  - Email: khoá `lic:{vendor}:{serial}:{end_date}:{bucket}:{channel}`. Chat: một tin tổng hợp (digest) mỗi lượt theo ngân sách ~1800 ký tự (tính cả tiêu đề, link, dòng "… và N"); `ref` lưu danh sách khoá nhóm, **không gửi lại khi tập co lại**.
+  - Tin license đang chờ quá 7 ngày bị đánh `failed` ("Quá 7 ngày chưa gửi — bỏ"). Planner chỉ enqueue cho kênh đã có URL.
+- **Quyền** (D10): `GET /api/licenses` cho Readonly / Write / Quản trị viên (Rà soát không xem được). Sửa cấu hình, nhập / sửa / xoá tay, đồng bộ, gửi thử: chỉ Quản trị viên; mọi thao tác ghi đều `audit()`.
+- **Giao diện**: tab `#licenses` (lọc hãng / trạng thái, deep link `?q=`), thẻ Cài đặt *License* và *Kênh thông báo*, thẻ Tổng quan *License sắp hết hạn*; hàng đợi email hiện cột kênh.
+- **API mới (cố ý, đã ghi lại `contract_snapshot.json`)**: `GET/POST /api/licenses`, `PUT/DELETE /api/licenses/{lid}`, `POST /api/licenses/sync`, `GET/PUT /api/settings/license`, `GET/PUT /api/notify/chat`, `POST /api/notify/chat/test`; `GET /api/notify/outbox` thêm khoá `channel`.
+- **Egress production cần mở**: `id.sophos.com`, `api.central.sophos.com`, `api.<region>.cloud.watchguard.com`, `discord.com`, host Teams Workflows (`*.logic.azure.com` / `*.powerplatform.com`). httpx theo `HTTPS_PROXY` của pod (`trust_env=True`).
+- **Lưu ý vận hành**:
+  - `NOTIFY_INTERVAL_SECONDS=0` thì không có nhắc license (bước nằm trong `run_cycle`).
+  - Đường khẩn của autoblock nay gửi cả tin chat đang chờ (C-13, chấp nhận: digest license chỉ một tin mỗi lượt).
+  - Rollback: pod bản cũ chưa biết cột `channel` sẽ đốt lượt thử của dòng chat nhưng không gửi nhầm đi đâu (`to_addrs` rỗng) (C-09).
+  - Nhiều pod: mỗi pod gọi cloud mỗi 12 giờ (N pod gọi N lần); chỉ nhắc và gửi thì không trùng nhờ dedupe + khoá outbox.
+- **Deferred**: kiểm chứng API thật (host Sophos toàn cục A1, WatchGuard Subscriber A2, tên gói có đổi giữa hai kỳ gia hạn Q2); Teams render nhiều TextBlock; `valid_reply_url` của autoblock (C-03); ngày mẫu VPN cố định trong mock (C-16); nhắc đôi khi cùng serial vừa có dòng cloud vừa có dòng manual (C-06).

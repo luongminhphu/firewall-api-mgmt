@@ -54,7 +54,7 @@ ch = by["RMS RESEARCH - CHAU.NB expire 19/10/2027"]
 chk("CHAU.NB: Schedule (30/09) ưu tiên hơn tên (19/10) + cờ lệch", ch["expiry_date"] == "2027-09-30"
     and ch["expiry_mismatch"] and ch["team"] == "RMS RESEARCH" and ch["user_code"] == "CHAU.NB")
 chk("NHAN.NDT (thiếu chữ expire): hạn từ tên", by["RMS RESEARCH - NHAN.NDT 30/06/2027"]["expiry_source"] == "name")
-chk("HR (43 ngày, ngưỡng 30) → còn hạn", by["HR team testing HRIS - expire 31/12/2026"]["status"] == "active")
+chk("HR (còn hạn xa, ngưỡng 30) → còn hạn", by["HR team testing HRIS - expire 31/07/2027"]["status"] == "active")
 chk("rule không có ngày → không có hạn", by["VPN - RMS RESEARCH GROUP access Factset Server"]["status"] == "no_expiry")
 ou = by["OLD.USER expire 01/01/2025"]
 chk("OLD.USER: user bị khóa → 'User không còn / bị khóa', vẫn có cờ hết hạn còn bật",
@@ -90,9 +90,9 @@ r = c.put("/api/vpn/settings", headers=H, json={"rule_groups": ["Default"]})
 chk("Rule Group ngoài whitelist bị từ chối", r.status_code == 400 and "cho phép" in r.json()["detail"], r.text)
 r = c.put("/api/vpn/settings", headers=H, json={"expiring_days": 0})
 chk("ngưỡng ngoài 1–365 bị từ chối", r.status_code == 400)
-r = c.put("/api/vpn/settings", headers=H, json={"expiring_days": 60}).json()
-chk("đổi ngưỡng 60 ngày", r["expiring_days"] == 60 and r["allowed_rule_groups"] == ["VPN"])
-chk("ngưỡng mới → HR (43 ngày) sắp hết hạn", {x["team"]: x for x in get()["rules"]}["HR team testing HRIS"]["status"]
+r = c.put("/api/vpn/settings", headers=H, json={"expiring_days": 365}).json()
+chk("đổi ngưỡng 365 ngày", r["expiring_days"] == 365 and r["allowed_rule_groups"] == ["VPN"])
+chk("ngưỡng mới 365 → HR sắp hết hạn", {x["team"]: x for x in get()["rules"]}["HR team testing HRIS"]["status"]
     == "expiring")
 c.put("/api/vpn/settings", headers=H, json={"expiring_days": 30})
 chk("đổi cấu hình được ghi audit", any(a["target"] == "vpn" for a in
@@ -103,7 +103,7 @@ ch0 = c.get("/api/vpn/changes", headers=H).json()["changes"]
 chk("lần đầu: một sự kiện baseline (không 8 sự kiện thêm)", [x["change_type"] for x in ch0] == ["baseline"], ch0)
 mk.post("/_vpn/rule", params={"name": "THAM.NQ expire 23/04/2027", "schedule_end": "2027-12-31 23:59:00"})
 mk.post("/_vpn/rule", params={"name": "RMS RESEARCH - NHAN.NDT 30/06/2027", "dst": "RMS,NEW-SERVER"})
-mk.post("/_vpn/rule", params={"name": "HR team testing HRIS - expire 31/12/2026", "status": "Disable"})
+mk.post("/_vpn/rule", params={"name": "HR team testing HRIS - expire 31/07/2027", "status": "Disable"})
 mk.post("/_vpn/rule", params={"name": "TEMP.VENDOR expire 15/03/2026", "action": "remove"})
 mk.post("/_vpn/rule", params={"name": "ABC expire 31/02/2027", "new_name": "ABC expire 28/02/2027"})
 r = c.post("/api/vpn/sync", headers=H, json={"firewall_ids": [fid], "kind": "rules"}).json()["results"][0]["rules"]
@@ -112,7 +112,7 @@ evs = c.get("/api/vpn/changes", headers=H).json()["changes"]
 kinds = {(x["rule_name"], x["change_type"]) for x in evs}
 chk("ghi đổi hạn", ("THAM.NQ expire 23/04/2027", "expiry_changed") in kinds)
 chk("ghi đổi đích", ("RMS RESEARCH - NHAN.NDT 30/06/2027", "destination_changed") in kinds)
-chk("ghi bật/tắt", ("HR team testing HRIS - expire 31/12/2026", "status_changed") in kinds)
+chk("ghi bật/tắt", ("HR team testing HRIS - expire 31/07/2027", "status_changed") in kinds)
 chk("ghi rule bị xóa", ("TEMP.VENDOR expire 15/03/2026", "rule_removed") in kinds)
 chk("đổi tên = xóa tên cũ + thêm tên mới", ("ABC expire 31/02/2027", "rule_removed") in kinds
     and ("ABC expire 28/02/2027", "rule_added") in kinds)

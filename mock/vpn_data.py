@@ -104,7 +104,7 @@ FIREWALL_RULES = [
           services=["RDP", "HTTPS"], schedule="VPN-CHAU-2027"),
     _rule("RMS RESEARCH - NHAN.NDT 30/06/2027", members=[f"nhan.ndt@{DOMAIN}"], dst_nets=["RMS"],
           services=["DNS", "LDAP", "TCP-8080", "Kerberos-88", "TCP-5001", "LDAP-GC-3268"]),
-    _rule("HR team testing HRIS - expire 31/12/2026", members=["HR HRIS TEST"], dst_nets=["HRIS-SERVER"],
+    _rule("HR team testing HRIS - expire 31/07/2027", members=["HR HRIS TEST"], dst_nets=["HRIS-SERVER"],
           services=["HTTPS", "HTTP"]),
     _rule("VPN - RMS RESEARCH GROUP access Factset Server", members=["RMS RESEARCH"], dst_nets=["FACTSET-SRV"],
           services=["HTTPS"], description="Truy cập Factset"),

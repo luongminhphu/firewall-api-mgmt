@@ -69,6 +69,7 @@ Phiên bản: **v2.2.0** · Thiết kế chi tiết: [`docs/architecture.md`](do
 | **Tài khoản VPN** | Ai có quyền SSL VPN / IPsec trên từng firewall, nhóm, trạng thái khóa; tài khoản đã bị xóa vẫn được giữ để rà soát |
 | **Thời hạn VPN** | Đọc rule trong Rule Group `VPN`. Hạn lấy từ Schedule OneTime, nếu không có thì từ tên rule · dashboard 7 trạng thái · lịch sử rule có chuỗi băm · CSV cần xử lý |
 | **Nhắc hạn qua email** | SMTP cấu hình trên giao diện · nhắc trước hạn (30/14/7/1 ngày) tới đại diện team + Infra · báo hằng tuần rule hết hạn mà vẫn bật |
+| **License firewall** | Tab *License*: license / subscription Sophos (Sophos Central) và WatchGuard (WatchGuard Cloud) kèm ngày hết hạn, số ngày còn lại · đồng bộ 12 giờ / lần, chỉ đọc · nhập tay cho thiết bị không có cloud · nhắc gia hạn (60/30/14/7/1 ngày, sau hạn nhắc hằng tuần tối đa 8 tuần) qua Email, Teams, Discord |
 | **Rà soát ISO 27001** | Đợt rà soát hằng quý · đại diện team quyết định *Còn cần / Thu hồi / Cần điều chỉnh* · CSV bằng chứng cho auditor |
 
 ### Nền tảng
@@ -182,7 +183,10 @@ thành viên group chat (kèm tenant, email) khi ủy quyền. Không có quyề
 | Ra | máy chủ SMTP / relay | 25 / 465 / 587 | nhắc hạn, báo cáo, cảnh báo |
 | Ra | `login.microsoftonline.com` | 443 | đăng nhập Entra + token Graph |
 | Ra | `graph.microsoft.com` | 443 | đọc group chat (tự động chặn) |
-| Ra | host webhook Workflows (`*.logic.azure.com` / `*.api.powerplatform.com`) | 443 | trả lời vào group chat |
+| Ra | host webhook Workflows (`*.logic.azure.com` / `*.api.powerplatform.com`) | 443 | trả lời vào group chat, nhắc license |
+| Ra | `id.sophos.com`, `api.central.sophos.com` | 443 | đọc license Sophos (chỉ đọc) |
+| Ra | `api.<region>.cloud.watchguard.com` | 443 | đọc license WatchGuard (chỉ đọc) |
+| Ra | `discord.com` | 443 | nhắc license qua Discord |
 | Vào | người dùng → app | 8080 (Ingress / NodePort 30988 / App Proxy) | giao diện, API |
 
 - **Tài nguyên** mặc định của pod app: 100m CPU / 192 MiB (request) → 1 CPU / 512 MiB (limit). Postgres có PVC 5 GiB.
@@ -392,6 +396,9 @@ ban đầu; quản trị viên chỉnh lại trên giao diện.
 | `VPN_SYNC_MINUTES` / `VPN_SCAN_TIMEOUT` | Chu kỳ đồng bộ VPN (360 phút; `0` = chỉ đồng bộ tay) / timeout đọc (180 giây) |
 | `VPN_RULE_GROUPS` / `VPN_EXPIRING_DAYS` | Rule Group được đọc (`VPN`, trong whitelist mã nguồn) / ngưỡng "sắp hết hạn" (30). *Cài đặt* |
 | `NOTIFY_INTERVAL_SECONDS` / `SMTP_TIMEOUT` | Chu kỳ lập kế hoạch + gửi email (300 giây) / timeout SMTP (15 giây). Máy chủ SMTP cấu hình ở *Cài đặt* |
+| `LICENSE_SYNC_HOURS` | Chu kỳ đồng bộ license từ cloud Sophos / WatchGuard (12 giờ; `0` = tắt, chỉ đồng bộ tay). Nhắc license chạy trong job email nên cần `NOTIFY_INTERVAL_SECONDS` > 0 |
+| `SOPHOS_ID_URL` / `SOPHOS_API_URL` | **Chỉ để test** (trỏ về mock). Mặc định `https://id.sophos.com` / `https://api.central.sophos.com`, không đổi trên production |
+| `NOTIFY_ALLOW_HTTP_LOCAL` | **Chỉ để test**: cho webhook chat / WatchGuard Cloud dùng `http://127.0.0.1` / `localhost` (mặc định `false`) |
 | `AUTH_MODES` / `LOCAL_ROLE` | `local`, `oidc`, `header` (kết hợp bằng dấu phẩy) / vai trò cho mật khẩu chung (`admin`) |
 | `OIDC_TENANT_ID` / `OIDC_CLIENT_ID` / `OIDC_REDIRECT_URI` | App đăng nhập Entra; redirect = `<URL ngoài>/api/auth/oidc/callback` |
 | `OIDC_AUTO_LOGIN` / `OIDC_PROMPT` / `OIDC_DOMAIN_HINT` | SSO một lần qua App Proxy (`true` / để trống / vd `hsc.com.vn`) |
@@ -649,6 +656,7 @@ Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên
 | **Tự động chặn (Teams)** | Một form chia 6 bước, có mục lục nhảy nhanh và nút **Lưu** luôn ở đáy: 1 · Kết nối Microsoft Graph (+ Kiểm tra kết nối) · 2 · Người được gửi lệnh · 3 · Lịch tự chặn & giới hạn (ngày thường / cuối tuần / ngày lễ, ngưỡng IP/giờ, chu kỳ đọc, ngưỡng lệnh cũ) · 4 · Whitelist · 5 · Trả lời vào group chat (webhook) · 6 · Cảnh báo & firewall đích |
 | **VPN & rà soát** | Firewall có VPN (chỉ đồng bộ các firewall này), ngưỡng "sắp hết hạn", Rule Group được đọc · rà soát định kỳ (tự mở hằng quý, hạn hoàn thành, nhắc trước hạn) |
 | **Email & thông báo** | Máy chủ SMTP (STARTTLS / SSL / không mã hóa, kiểm tra TLS, mật khẩu mã hóa, **Kiểm tra kết nối** từng bước — kết nối, mã hoá, đăng nhập — với giá trị đang nhập mà không lưu, không gửi thư; đổi máy chủ / cổng / tài khoản thì nhập lại mật khẩu; **Gửi thử**) · thông báo hạn VPN (email Infra, mốc nhắc, báo hằng tuần) · **cảnh báo cho Infra** (firewall mất kết nối, sửa group ngoài giờ — xem dưới) · đại diện team · hàng đợi email (**Chạy ngay**; thư lỗi tự thử lại, lùi dần tới 6 giờ, tối đa 8 lần) |
+| **License** | Credential Sophos Central / WatchGuard Cloud (mã hoá AES-256-GCM, không bao giờ trả về client), mốc nhắc, người nhận, kênh nhắc, **Đồng bộ ngay**. Tạo credential: xem dưới |
 | **Giao diện** | Logo hiển thị (PNG / JPG / WebP / SVG, ≤ `LOGO_MAX_KB`) — trên thanh trên cùng, màn hình đăng nhập, header báo cáo |
 
 **Cảnh báo cho Infra** (gửi tới email Infra, độc lập với công tắc nhắc hạn VPN):
@@ -660,6 +668,12 @@ Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên
   theo lịch Tự động chặn (ngoài khung giờ, thứ 7, Chủ nhật, ngày lễ) — trong giờ hành chính team network sửa trực tiếp là bình thường, vẫn ghi
   Lịch sử thay đổi. Thời điểm là lúc app phát hiện (lệch tối đa một chu kỳ); nếu tắt kiểm tra định kỳ hoặc firewall mất kết nối, lần sửa có thể
   chỉ được phát hiện muộn (lượt quét hằng ngày) và phân loại theo giờ phát hiện.
+
+**Tạo credential license** (chỉ đọc; app không gia hạn hay sửa license):
+
+- **Sophos Central**: *Global Settings › API Credentials › Add Credential* (cần quyền **Super Admin**), vai trò chỉ đọc. Nhập Client ID / Client Secret ở *Cài đặt › License*. Chỉ hỗ trợ credential cấp tenant.
+- **WatchGuard Cloud**: *Administration › Managed Access* tạo Access ID (cần vai trò Owner / Administrator, nên dùng Access ID **chỉ đọc**). Nhập Base URL (`https://api.<region>.cloud.watchguard.com`), Account ID, Access ID, Password và API Key. Tài khoản Subscriber chưa xác minh gọi được endpoint này; không được thì nhập tay.
+- **Kênh Teams / Discord** nhập ở thẻ *Kênh thông báo* (webhook Workflows hoặc `https://discord.com/api/webhooks/…`), có nút **Gửi thử**.
 
 ### 6.11 Người dùng (quản trị viên)
 
@@ -746,7 +760,7 @@ python -m uvicorn app.main:app --app-dir backend --port 8080
 
 API docs có ở `http://localhost:8080/api/docs`.
 
-**Kiểm thử hồi quy:** 32 bộ, chạy được trên SQLite và PostgreSQL.
+**Kiểm thử hồi quy:** 36 bộ, chạy được trên SQLite và PostgreSQL.
 
 ```bash
 bash tests/run_all.sh                                # toàn bộ (tự đặt biến môi trường riêng của từng bộ)
@@ -766,6 +780,8 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `vpn_rules_perf_test.py` | Liên kết rule ↔ tài khoản VPN nhanh, kết quả giống thuật toán cũ |
 | `smtp_check_test.py` | Kiểm tra kết nối SMTP: từng bước, không lưu / không gửi thư, mật khẩu đã lưu không bị gửi tới máy chủ khác hoặc khi hạ bảo mật, audit mọi lần |
 | `alerts_test.py` | Cảnh báo firewall mất kết nối / hồi phục (ngưỡng, không trùng, giãn khi sai mật khẩu), drift ngoài giờ / trong giờ, con trỏ, không drift giả khi chen lệnh chặn |
+| `license_test.py` | Đồng bộ Sophos Central / WatchGuard Cloud qua mock (phân trang, nhiều license / thiết bị, lỗi 401 giữ dữ liệu cũ, trả rỗng không xoá), dòng nhập tay, kế hoạch nhắc theo mốc + không gửi trùng, digest chat theo ngân sách ký tự, bí mật không lộ ở API / log, phân quyền, URL sai host |
+| `chat_notify_test.py` | Kênh Teams / Discord dùng chung: kiểm URL (SSRF), gửi thử, outbox theo kênh, SMTP tắt vẫn gửi chat, lỗi không lộ URL |
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
 | `ui_smoke_test.py` | Playwright trên mọi tab: desktop, điện thoại 390px, tooltip, phân quyền giao diện · Tổng quan: mức nghiêm trọng, thẻ lỗi riêng lẻ, Back, không gọi chồng, Readonly không gọi outbox · link có tham số: áp bộ lọc, 1 request, giá trị xấu, XSS, Chặn nhanh không nhận tham số, giữ link qua SSO |
 
@@ -778,6 +794,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.7.0** (01/12/2026) | **Quản lý license firewall**: tab *License* (Sophos Central, WatchGuard Cloud, nhập tay), đồng bộ định kỳ chỉ đọc, nhắc gia hạn qua Email / Teams / Discord · kênh chat dùng chung (Cài đặt › Email & thông báo) · outbox có cột kênh · thẻ License trên Tổng quan |
 | **2.6.3** | Bảng tài khoản trong email rà soát bỏ cột Tên hiển thị, Firewall (một dòng / tài khoản, như Excel) · **Cc team Security** tự động cho email rà soát (Cài đặt › VPN & rà soát) |
 | **2.6.2** | File Excel rà soát VPN trình bày lại: logo, font Arial, màu HSC, khối thông tin không mất chữ, bỏ cột Tên hiển thị và Firewall (một dòng / tài khoản) |
 | **2.6.1** | Email rà soát VPN chỉ rà soát **tài khoản**: bảng HTML trong thư (thay dòng `[BẢNG TÀI KHOẢN VPN]`), Excel một dòng / tài khoản / firewall với Còn cần / Thu hồi |

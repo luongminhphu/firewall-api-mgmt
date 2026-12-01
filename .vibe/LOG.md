@@ -38,3 +38,17 @@
 - 2026-11-30 Vòng 9: (a) bỏ cột Tên hiển thị + Firewall khỏi bảng email (Opus, gộp dòng như Excel; test SQLite + PG pass); (b) người dùng: Cc team Security cho email rà soát → T-01 (Sonnet). Bỏ qua Gate 1 (thay đổi nhỏ, rõ).
 - T-01 Cc Security (Sonnet) xong; Opus: tài liệu 2.6.3.
 - Tìm ra nguyên nhân e2e_changelog_test chập chờn trong run_all: run_e2e.sh không chờ app cũ tắt hẳn → luồng nền app cũ ghi vào DB mới cùng đường dẫn. Sửa: trap kill + wait. run_all 2/2 sạch.
+
+## 2026-12-01: Quản lý license firewall (v2.7.0)
+- Gate 1 có 6 Major và 3 Minor, ghi thành C-01 → C-09. Kế hoạch được chỉnh theo các mục này.
+- T-01 (kênh chat + outbox) xong.
+  - Gate 2 cho ra C-10 → C-16, đã sửa ở T-01b.
+  - Dời ngày mẫu VPN 31/12/2026 sang 31/07/2027 vì `notify_test` đỏ theo ngày hiện tại.
+- T-02 (đồng bộ cloud) xong. Gate 2 cho ra C-17 → C-22, đã sửa ở T-02b.
+- T-03 (planner) và T-04 (giao diện) chạy song song, dùng `flock` cho e2e.
+  - Gate 2 cho ra C-23 → C-30, đã sửa ở T-03b và T-04b.
+  - Xoá `tok.txt` (token của app test) mà lần chụp màn hình để lại.
+- T-05: ghi lại contract (chỉ thêm), cập nhật tài liệu, lên phiên bản 2.7.0.
+  - `run_all.sh`: 36/36 bộ sạch.
+  - Trên PostgreSQL, các bộ `license`, `notify`, `db_migrate`, `chat_notify`, `contract` đều sạch.
+  - `policy.py` không đổi.

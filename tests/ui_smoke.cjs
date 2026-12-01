@@ -224,10 +224,26 @@ const confirmOk = async (page) => {
     chk("VPN: lịch sử + kiểm tra chuỗi băm", (await page.textContent("#vh-verify-msg")).includes("Toàn vẹn"));
     await page.click('#v-view [data-view="rules"]');
 
+    // License: tab, bảng hoặc trạng thái rỗng, form cài đặt License + Kênh thông báo
+    await tab(page, "licenses");
+    await page.waitForSelector("#panel-licenses.is-active");
+    await page.waitForSelector("#l-table tbody tr");
+    chk("License: có bảng hoặc trạng thái rỗng, chip đếm, nút admin", (await page.$$("#l-cards [data-status]")).length === 4
+      && await visible(page, "#l-add") && await visible(page, "#l-sync"));
+    await tab(page, "settings");
+    await page.click('#st-nav [data-st="license"]');
+    chk("Cài đặt › License: có form", await visible(page, "#ls-form") && await visible(page, "#ls-s-id") && await visible(page, "#ls-w-base"));
+    await page.waitForFunction(() => !document.querySelector("#ls-save").disabled);
+    await page.fill("#ls-days", "400");
+    await page.click("#ls-save");
+    chk("Cài đặt › License: mốc nhắc sai bị chặn ở client", (await page.textContent("#ls-msg")).includes("0 đến 365"));
+    await page.click('#st-nav [data-st="chat"]');
+    chk("Cài đặt › Kênh thông báo: có form Teams + Discord", await visible(page, "#chat-teams-form") && await visible(page, "#chat-discord-url"));
+
     // Cài đặt (admin): ngưỡng sắp hết hạn
     await tab(page, "settings");
-    chk("Cài đặt: có 4 nhóm (Tự động chặn, VPN & rà soát, Email & thông báo, Giao diện)",
-      (await page.$$eval("#st-nav [data-st]", (xs) => xs.map((x) => x.dataset.st))).join(",") === "autoblock,vpn,mail,general");
+    chk("Cài đặt: có 6 nhóm (Tự động chặn, VPN & rà soát, Email & thông báo, License, Kênh thông báo, Giao diện)",
+      (await page.$$eval("#st-nav [data-st]", (xs) => xs.map((x) => x.dataset.st))).join(",") === "autoblock,vpn,mail,license,chat,general");
     await page.click('#st-nav [data-st="vpn"]');
     chk("Cài đặt: chọn nhóm → chỉ hiện nhóm đó", await visible(page, "#vs-form") && !(await visible(page, "#ab-form"))
       && !(await visible(page, "#smtp-form")));

@@ -33,6 +33,8 @@ from .modules.firewalls.router import router as firewalls_router
 from .modules.ipblock import group_cache as gc
 from .modules.ipblock.changes_router import router as changes_router
 from .modules.ipblock.router import router as ipblock_router
+from .modules.license import service as license_service
+from .modules.license.router import router as license_router
 from .modules.notify import health as notify_health
 from .modules.notify import outbox as notify_outbox
 from .modules.notify.router import router as notify_router
@@ -71,6 +73,9 @@ def _startup() -> None:
             logging.getLogger("notify").warning("FW_HEALTH_MINUTES bật nhưng NOTIFY_INTERVAL_SECONDS=0: email cảnh báo "
                                                 "firewall chỉ nằm trong hàng đợi, không được gửi")
         jobs.every("fw-health", settings.FW_HEALTH_MINUTES * 60, notify_health.probe_all)
+    # License firewall từ Sophos Central / WatchGuard Cloud (chỉ đọc); mỗi vòng một pod, từng nguồn tự kiểm enabled
+    if settings.LICENSE_SYNC_HOURS > 0:
+        jobs.every("license-sync", settings.LICENSE_SYNC_HOURS * 3600, lambda: license_service.sync_all("job"))
     # Rà soát quyền VPN: tự mở đợt đầu quý, nhắc / báo quá hạn (một pod/vòng); kiểm tra mỗi giờ
     jobs.every("review", 3600, review_service.tick)
     # Dọn công việc nền cũ hơn JOB_RETENTION_DAYS (result_json chứa từng IP) — trước đây chỉ chạy lúc khởi động
@@ -105,7 +110,7 @@ app_logging.install(app)
 
 for _router in (auth_router, firewalls_router, users_router, ipblock_router, changes_router, audit_router,
                 branding_router, vpn_router, notify_router, review_router, autoblock_router,
-                reports_router):
+                reports_router, license_router):
     app.include_router(_router)
 
 

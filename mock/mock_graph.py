@@ -6,7 +6,15 @@ Chạy: python mock/mock_graph.py --port 4470
 - POST /_post   {"sender_id","name","html","edited","deleted","type","minutes_ago"}  thêm tin vào chat
 - POST /_workflow  webhook Teams Workflows giả lập (trả lời vào group chat) · GET /_workflow danh sách đã nhận ·
   POST /_workflow/fail?on=true  làm webhook lỗi 500 (kiểm thử thử lại)
+- POST /_discord/api/webhooks/{wid}/{token}  webhook Discord giả lập (204) · GET /_discord danh sách đã nhận ·
+  POST /_discord/fail?on=true  làm webhook Discord lỗi 500
 - GET  /v1.0/chats/{chat_id}/members  thành viên group chat · POST /_members đặt danh sách (deny=true → 403)
+- Sophos Central giả lập (tiền tố /_sophos): POST /_sophos/id/api/v2/oauth2/token (client_secret "sophos-secret") ·
+  GET /_sophos/api/whoami/v1 · GET /_sophos/api/licenses/v1/licenses/firewalls (phân trang thật, mặc định ≤2 thiết bị/trang) ·
+  POST /_sophos/_set {"devices","fail":401|500,"empty","short","page_cap","id_type","no_total","drop":serial,"reset"} · GET /_sophos/_calls
+- WatchGuard Cloud giả lập (tiền tố /_wg): POST /_wg/oauth/token (Basic wg-id:wg-pass) ·
+  GET /_wg/rest/platform/allocation/v2/{account}/assets/summary/firebox (WatchGuard-API-Key "wg-key"; offset/limit) ·
+  POST /_wg/_set {"devices","fail","empty","page_cap","no_total","reset"}
 - POST /_reset  xóa toàn bộ tin · GET /_calls  số lần gọi messages (kiểm tra chu kỳ đọc)
 """
 from __future__ import annotations
@@ -16,7 +24,7 @@ import datetime as dt
 import uuid
 
 import uvicorn
-from fastapi import FastAPI, Form, HTTPException, Request
+from fastapi import FastAPI, Form, HTTPException, Request, Response
 
 CHAT = "19:mockchat@thread.v2"
 app = FastAPI()
@@ -28,6 +36,44 @@ GROUPS: dict[str, dict] = {}  # id → {"name", "members": [{"id","displayName"}
 MEMBERS = {"value": [], "deny": False}  # thành viên group chat (GET /chats/{id}/members)
 WORKFLOW: list[dict] = []   # tin Teams Workflows đã nhận (webhook trả lời vào group chat)
 WF = {"fail": False}
+DISCORD: list[dict] = []    # tin webhook Discord đã nhận
+DC = {"fail": False}
+
+
+def _day(n: int) -> str:
+    return (dt.date.today() + dt.timedelta(days=n)).isoformat()
+
+
+def _lic(sn: str, i: int, name: str, end: int | None) -> dict:
+    d = {"id": f"lic-{sn}-{i}", "licenseIdentifier": f"ID{sn}{i}", "product": {"code": name[:3].upper(), "name": name},
+         "startDate": _day(-365), "perpetual": end is None, "type": "term" if end is not None else "perpetual"}
+    if end is not None:
+        d["endDate"] = _day(end) + "T00:00:00.000Z"
+    return d
+
+
+def _sophos_default() -> list[dict]:
+    """3 thiết bị: base perpetual + subscription; SN3 có 2 kỳ cùng product (kỳ cũ đã hết hạn + kỳ mới) — ngày tương đối."""
+    return [
+        {"serialNumber": "S1001", "model": "XGS 116", "modelType": "hardware", "lastSeenAt": _day(0),
+         "licenses": [_lic("S1001", 1, "Base Firewall", None), _lic("S1001", 2, "Standard Protection", 200)]},
+        {"serialNumber": "S1002", "model": "XGS 136", "modelType": "hardware", "lastSeenAt": _day(0),
+         "licenses": [_lic("S1002", 1, "Base Firewall", None), _lic("S1002", 2, "Xstream Protection", 20),
+                      _lic("S1002", 3, "Enhanced Support", 25)]},
+        {"serialNumber": "S1003", "model": "XGS 87", "modelType": "hardware", "lastSeenAt": _day(0),
+         "licenses": [_lic("S1003", 1, "Base Firewall", None), _lic("S1003", 2, "Xstream Protection", -40),
+                      _lic("S1003", 3, "Xstream Protection", 300)]},
+    ]
+
+
+def _wg_default() -> list[dict]:
+    return [{"serialOrLicense": f"80B1000{i}", "friendlyName": f"FB-{i}", "modelName": "T45",
+             "licenseExpiryDate": _day(d) + "T00:00:00Z", "daysUntilExpiry": d} for i, d in ((1, 90), (2, 10), (3, -5))]
+
+
+SOPHOS = {"devices": _sophos_default(), "fail": 0, "empty": False, "short": False, "page_cap": 2, "id_type": "tenant", "no_total": False}
+WG = {"devices": _wg_default(), "fail": 0, "empty": False, "page_cap": 2, "no_total": False}
+CLOUD_CALLS = {"sophos": 0, "wg": 0}
 
 
 def _iso(t: dt.datetime) -> str:
@@ -205,11 +251,131 @@ def workflow_fail(on: bool = True):
     return WF
 
 
+@app.post("/_discord/api/webhooks/{wid}/{token}")
+async def discord(wid: str, token: str, request: Request):
+    if DC["fail"]:
+        raise HTTPException(500)
+    DISCORD.append(await request.json())
+    return Response(status_code=204)
+
+
+@app.get("/_discord")
+def discord_list():
+    return DISCORD
+
+
+@app.post("/_discord/fail")
+def discord_fail(on: bool = True):
+    DC["fail"] = on
+    return DC
+
+
+def _cloud_reset():
+    SOPHOS.update(devices=_sophos_default(), fail=0, empty=False, short=False, page_cap=2, id_type="tenant", no_total=False)
+    WG.update(devices=_wg_default(), fail=0, empty=False, page_cap=2, no_total=False)
+    CLOUD_CALLS.update(sophos=0, wg=0)
+
+
+@app.post("/_sophos/id/api/v2/oauth2/token")
+def sophos_token(client_secret: str = Form(""), grant_type: str = Form(""), client_id: str = Form("")):
+    CLOUD_CALLS["sophos"] += 1
+    if SOPHOS["fail"]:
+        raise HTTPException(SOPHOS["fail"], detail={"errorCode": "oauth.forced"})
+    if client_secret != "sophos-secret" or grant_type != "client_credentials":
+        raise HTTPException(401, detail={"errorCode": "oauth.invalid_client_secret"})
+    return {"access_token": "mock-sophos-access-token", "expires_in": 3600, "token_type": "bearer"}
+
+
+def _sophos_auth(request: Request) -> None:
+    if request.headers.get("authorization") != "Bearer mock-sophos-access-token":
+        raise HTTPException(401, detail={"errorCode": "unauthorized"})
+
+
+@app.get("/_sophos/api/whoami/v1")
+def sophos_whoami(request: Request):
+    _sophos_auth(request)
+    return {"id": "tenant-1111", "idType": SOPHOS["id_type"], "apiHosts": {"global": "https://evil.example", "dataRegion": "https://evil.example"}}
+
+
+@app.get("/_sophos/api/licenses/v1/licenses/firewalls")
+def sophos_licenses(request: Request, page: int = 1, pageSize: int = 50):
+    _sophos_auth(request)
+    if request.headers.get("x-tenant-id") != "tenant-1111":
+        raise HTTPException(403, detail={"errorCode": "tenant"})
+    if SOPHOS["fail"]:
+        raise HTTPException(SOPHOS["fail"], detail={"errorCode": "forced"})
+    devs = [] if SOPHOS["empty"] else SOPHOS["devices"]
+    size = max(1, min(pageSize, SOPHOS["page_cap"]))
+    total = max(1, -(-len(devs) // size))
+    pages = {"current": page, "size": size}
+    if not SOPHOS["no_total"]:
+        pages.update(total=total, items=len(devs) + (5 if SOPHOS["short"] else 0))
+    return {"items": devs[(page - 1) * size: page * size], "pages": pages}
+
+
+@app.post("/_sophos/_set")
+async def sophos_set(request: Request):
+    d = await request.json()
+    if d.pop("reset", False):
+        _cloud_reset()
+    drop = d.pop("drop", None)  # bỏ thiết bị theo serial
+    SOPHOS.update(d)
+    if drop:
+        SOPHOS["devices"] = [x for x in SOPHOS["devices"] if x["serialNumber"] != drop]
+    return {k: v for k, v in SOPHOS.items() if k != "devices"} | {"n_devices": len(SOPHOS["devices"])}
+
+
+@app.get("/_sophos/_calls")
+def sophos_calls():
+    return CLOUD_CALLS
+
+
+@app.post("/_wg/oauth/token")
+def wg_token(request: Request):
+    import base64
+
+    CLOUD_CALLS["wg"] += 1
+    ok = request.headers.get("authorization") == "Basic " + base64.b64encode(b"wg-id:wg-pass").decode()
+    if WG["fail"] or not ok:
+        raise HTTPException(WG["fail"] or 401, detail={"error": "invalid_client"})
+    return {"access_token": "mock-wg-access-token", "expires_in": 3600, "token_type": "Bearer"}
+
+
+@app.get("/_wg/rest/platform/allocation/v2/{account}/assets/summary/firebox")
+def wg_summary(account: str, request: Request, offset: int = 0, limit: int = 50):
+    h = request.headers
+    if h.get("authorization") != "Bearer mock-wg-access-token" or h.get("watchguard-api-key") != "wg-key":
+        raise HTTPException(401, detail={"error": "unauthorized"})
+    if WG["fail"]:
+        raise HTTPException(WG["fail"])
+    devs = [] if WG["empty"] else WG["devices"]
+    page = devs[offset: offset + min(limit, WG["page_cap"])]
+    pc = {"offset": offset, "limit": limit}
+    if not WG["no_total"]:
+        pc["total"] = len(devs)
+    return {"data": page, "pageControls": pc}
+
+
+@app.post("/_wg/_set")
+async def wg_set(request: Request):
+    d = await request.json()
+    if d.pop("reset", False):
+        _cloud_reset()
+    drop = d.pop("drop", None)
+    WG.update(d)
+    if drop:
+        WG["devices"] = [x for x in WG["devices"] if x["serialOrLicense"] != drop]
+    return {k: v for k, v in WG.items() if k != "devices"} | {"n_devices": len(WG["devices"])}
+
+
 @app.post("/_reset")
 def reset():
+    _cloud_reset()
     MSGS.clear()
     WORKFLOW.clear()
+    DISCORD.clear()
     WF["fail"] = False
+    DC["fail"] = False
     FILTER["reject"] = False
     GROUPS.clear()
     MEMBERS.update(value=[], deny=False)
