@@ -40,6 +40,8 @@ class JsonFormatter(logging.Formatter):
 
 def setup() -> None:
     level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
+    for name in ("httpx", "httpcore"):  # httpx log URL đầy đủ ở INFO; URL webhook là bí mật
+        logging.getLogger(name).setLevel(logging.WARNING)
     if settings.LOG_FORMAT != "json":
         if settings.LOG_LEVEL:
             logging.getLogger().setLevel(level)

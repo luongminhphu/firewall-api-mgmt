@@ -1,6 +1,8 @@
 """/api/settings/smtp, /api/notify/* — chỉ quản trị viên (cấu hình máy chủ, người nhận, xem hàng đợi email)."""
 from __future__ import annotations
 
+import datetime as dt
+import logging
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request
@@ -12,7 +14,10 @@ from ...core.audit import audit
 from ...core.db import get_session
 from ...core.deps import client_ip_of
 from ...core.errors import AppError
-from . import outbox, planner, smtp
+from ..license import planner as license_planner
+from . import chat, outbox, planner, smtp
+
+log = logging.getLogger("notify")
 
 router = APIRouter()
 
@@ -56,6 +61,17 @@ class NotifyIn(_In):
     alert_fw_down: bool | None = None
     fw_down_minutes: int | None = None
     alert_drift: bool | None = None
+
+
+class ChatIn(_In):
+    teams_url: str | None = None
+    clear_teams: bool | None = None
+    discord_url: str | None = None
+    clear_discord: bool | None = None
+
+
+class ChatTestIn(_In):
+    channel: Literal["teams", "discord"]
 
 
 class ContactIn(_In):
@@ -158,9 +174,51 @@ def outbox_list(status: Literal["", "pending", "sent", "failed"] = Query(default
 @router.post("/api/notify/run")
 def notify_run(request: Request, db: Session = Depends(get_session), p: dict = Depends(admin)):
     """Chạy ngay: lập kế hoạch (idempotent) + gửi thư đến hạn."""
-    res = {**outbox.plan_now(db), **outbox.deliver(db)}
+    plan = outbox.plan_now(db)
+    lic: dict = {}
+    try:
+        lic = license_planner.plan_now(db)
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("notify_run: bước license lỗi")
+    res = {**plan, **outbox.deliver(db)}
+    for k in ("planned", "queued"):
+        res[k] = res.get(k, 0) + lic.get(k, 0)
+    if (lic.get("queued") or lic.get("planned")) and res.get("note") == "Thông báo đang tắt":
+        del res["note"]
     audit(db, action="notify_run", fw=None, target="vpn", result="ok", actor=p["user"],
           client_ip=client_ip_of(request), message=f"Xếp hàng {res.get('queued', 0)} · đã gửi {res['sent']} · "
                                                    f"thử lại {res['retry']} · chờ {res['pending']}")
     db.commit()
     return res
+
+
+@router.get("/api/notify/chat")
+def chat_get(db: Session = Depends(get_session), p: dict = Depends(admin)):
+    return chat.get(db)
+
+
+@router.put("/api/notify/chat")
+def chat_put(request: Request, payload: ChatIn = Body(...), db: Session = Depends(get_session),
+             p: dict = Depends(admin)):
+    return chat.update(db, payload.model_dump(), actor=p["user"], client_ip=client_ip_of(request))
+
+
+@router.post("/api/notify/chat/test")
+def chat_test(request: Request, payload: ChatTestIn = Body(...), db: Session = Depends(get_session),
+              p: dict = Depends(admin)):
+    """Gửi thử ngay (không qua hàng đợi) tới webhook đã lưu; chỉ trả ok hoặc mã lỗi ngắn."""
+    now = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M:%S")
+    err = ""
+    try:
+        chat.send(db, payload.channel, f"Firewall Management: tin thử kênh thông báo ({now})")
+    except chat.ChatNotConfigured as exc:
+        err = str(exc) if "giải mã" in str(exc) else "Chưa cấu hình webhook cho kênh này"
+    except chat.ChatError as exc:
+        err = f"Gửi thử lỗi: {exc}"
+    audit(db, action="notify.chat.test", fw=None, target=payload.channel, result="error" if err else "ok",
+          message=err or "Gửi thử thành công", actor=p["user"], client_ip=client_ip_of(request))
+    db.commit()
+    if err:
+        raise AppError(400, err)
+    return {"ok": True}

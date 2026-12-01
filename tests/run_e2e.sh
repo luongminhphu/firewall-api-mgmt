@@ -18,7 +18,8 @@ export DATABASE_URL=${E2E_DATABASE_URL:-sqlite:////tmp/sb_t.db} MASTER_KEY=01234
   TRUSTED_PROXY_CIDRS=127.0.0.1/32 HEADER_ADMINS=phu.luong@hsc.com.vn FRONTEND_DIR="$ROOT/frontend" \
   GRAPH_BASE_URL=http://127.0.0.1:4470/v1.0 GRAPH_LOGIN_URL=http://127.0.0.1:4470 \
   AUTOBLOCK_POLL_SECONDS=${AUTOBLOCK_POLL_SECONDS:-0} AUTOBLOCK_OVERLAP_SECONDS=${AUTOBLOCK_OVERLAP_SECONDS:-0} \
-  FW_HEALTH_MINUTES=${FW_HEALTH_MINUTES:-0}
+  FW_HEALTH_MINUTES=${FW_HEALTH_MINUTES:-0} NOTIFY_ALLOW_HTTP_LOCAL=1 \
+  SOPHOS_ID_URL=http://127.0.0.1:4470/_sophos/id SOPHOS_API_URL=http://127.0.0.1:4470/_sophos/api
 (cd backend && exec python3 -m uvicorn app.main:app --host 127.0.0.1 --port 8090 >/tmp/app_t.log 2>&1) &
 APP=$!
 # chờ app + mock tắt HẲN (uvicorn đóng cổng trước khi luồng nền dừng): bộ test sau tạo lại /tmp/sb_t.db cùng đường dẫn,

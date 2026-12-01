@@ -388,6 +388,30 @@ class EmailOutbox(Base):
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
     sent_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str] = mapped_column(Text, default="")
+    channel: Mapped[str] = mapped_column(String(16), default="email", server_default="email")  # email | teams | discord
+
+
+class FirewallLicense(Base):
+    """License / subscription của firewall (đọc từ cloud của hãng hoặc nhập tay). Chỉ đọc + nhắc, không gia hạn."""
+
+    __tablename__ = "firewall_license"
+    __table_args__ = (UniqueConstraint("source", "serial", "license_key", name="uq_firewall_license"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    vendor: Mapped[str] = mapped_column(String(16), default="")  # sophos | watchguard
+    source: Mapped[str] = mapped_column(String(16), default="")  # central | wgcloud | manual
+    serial: Mapped[str] = mapped_column(String(128), default="")
+    device_name: Mapped[str] = mapped_column(String(255), default="")
+    model: Mapped[str] = mapped_column(String(128), default="")
+    license_key: Mapped[str] = mapped_column(String(255), default="")
+    product: Mapped[str] = mapped_column(String(255), default="")
+    license_type: Mapped[str] = mapped_column(String(16), default="")  # term | trial | usage | perpetual | ""
+    start_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    end_date: Mapped[str | None] = mapped_column(String(10), nullable=True)  # ISO; null = vĩnh viễn
+    perpetual: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str] = mapped_column(String(500), default="")
+    last_seen_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    synced_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class VpnTeamContact(Base):

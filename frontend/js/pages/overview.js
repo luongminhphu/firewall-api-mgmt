@@ -71,6 +71,24 @@ function vpnPart(v) {
   };
 }
 
+function licensePart(l) {
+  const items = l.items || [];
+  const expired = items.filter((i) => i.status === "expired").length;
+  const soon = items.filter((i) => i.status === "expiring").length; // ngưỡng "sắp hết hạn" do server quyết định
+  const near = items.filter((i) => (i.status === "expired" || i.status === "expiring") && i.days_left != null)
+    .sort((a, b) => a.days_left - b.days_left).slice(0, 3)
+    .map((i) => `${esc(i.device_name || i.serial)} — ${esc(i.product)} — ${esc(i.end_date.slice(8))}/${esc(i.end_date.slice(5, 7))}`).join("<br>");
+  const tab = link("licenses", { status: soon || !expired ? "expiring" : "expired" });
+  const level = expired ? "err" : soon ? "warn" : "ok";
+  return {
+    issues: [
+      ...(expired ? [{ level: "err", tab: link("licenses", { status: "expired" }), text: `${num(expired)} license firewall đã hết hạn` }] : []),
+      ...(soon ? [{ level: "warn", tab: link("licenses", { status: "expiring" }), text: `${num(soon)} license firewall sắp hết hạn` }] : []),
+    ],
+    cards: [{ tab, title: "License", level, big: num(expired), sub: `đã hết hạn · ${num(soon)} sắp hết hạn${near ? `<br>${near}` : ""}` }],
+  };
+}
+
 function reviewPart(list, today) {
   const open = (list || []).filter((c) => c.status === "open");
   const issues = [];
@@ -136,8 +154,9 @@ export async function loadOverview() {
       api("/api/group-cache"), api("/api/autoblock/status"), api("/api/vpn/rules"), api("/api/review/campaigns"),
       api(`/api/changes?type=drift&from=${from}&limit=500`), api("/api/reports/summary?days=7"),
       admin ? api("/api/notify/outbox?status=failed&limit=1000") : Promise.resolve(null),
+      api("/api/licenses"),
     ];
-    const [gc, ab, vpn, rv, ch, rep, mail] = await Promise.allSettled(jobs);
+    const [gc, ab, vpn, rv, ch, rep, mail, lic] = await Promise.allSettled(jobs);
     const parts = [
       [gc, "Firewall", "firewalls", (v) => firewallPart(v)],
       [ab, "Tự động chặn", "autoblock", autoblockPart],
@@ -147,6 +166,8 @@ export async function loadOverview() {
       [rep, "7 ngày qua", "reports", reportPart],
     ];
     if (admin) parts.push([mail, "Email", "settings", emailPart]);
+    // 403 / chưa cấu hình / lỗi: ẩn thẻ License, không báo lỗi
+    if (lic.status === "fulfilled" && lic.value?.items?.length) parts.push([lic, "License", "licenses", licensePart]);
     const issues = [], cards = [];
     for (const [r, title, tab, fn] of parts) {
       if (r.status === "rejected") { cards.push(errCard(title, tab, fail(r).error)); continue; }

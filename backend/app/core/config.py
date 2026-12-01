@@ -108,6 +108,13 @@ class Settings:
     # Thông báo email (v2.0): chu kỳ lập kế hoạch + gửi outbox (giây), timeout kết nối SMTP (giây).
     # Máy chủ SMTP / người nhận cấu hình trên giao diện (tab Cài đặt), không qua biến môi trường.
     NOTIFY_INTERVAL_SECONDS: int = int(os.getenv("NOTIFY_INTERVAL_SECONDS", "300"))
+    # License cloud (Sophos Central): URL chỉ đổi để test với mock; app không đi theo apiHosts do API trả về (chống SSRF).
+    SOPHOS_ID_URL: str = os.getenv("SOPHOS_ID_URL", "https://id.sophos.com")
+    SOPHOS_API_URL: str = os.getenv("SOPHOS_API_URL", "https://api.central.sophos.com")
+    # Chu kỳ job license-sync (giờ). 0 = tắt.
+    LICENSE_SYNC_HOURS: int = int(os.getenv("LICENSE_SYNC_HOURS") or "12")
+    # Chỉ để test: cho phép webhook chat / WatchGuard Cloud dùng http://127.0.0.1 hoặc http://localhost
+    NOTIFY_ALLOW_HTTP_LOCAL: bool = _bool(os.getenv("NOTIFY_ALLOW_HTTP_LOCAL"), False)
     SMTP_TIMEOUT: int = int(os.getenv("SMTP_TIMEOUT", "15"))
     # Địa chỉ app người dùng mở (qua App Proxy), dùng cho link trong email, vd https://socblock-hsc.msappproxy.net
     APP_BASE_URL: str = os.getenv("APP_BASE_URL", "").strip()
@@ -154,7 +161,7 @@ class Settings:
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "").strip()
 
     APP_NAME: str = "Firewall Management"
-    APP_VERSION: str = "2.6.3"
+    APP_VERSION: str = "2.7.0"
 
     @property
     def auth_modes(self) -> list[str]:

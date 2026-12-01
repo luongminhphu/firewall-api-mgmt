@@ -8,6 +8,7 @@
    - Group VPN: đại diện + user VPN thuộc group (nhập tay), hàng đợi email + Chạy ngay. */
 import { api, errorBox } from "../api.js";
 import { loadAutoblockSettings } from "./autoblock-settings.js";
+import { syncStateHtml, syncToast } from "./licenses.js";
 import { confirmAction } from "../components/modal.js";
 import { setBusy } from "../components/progress.js";
 import { tableMessage } from "../components/table.js";
@@ -21,7 +22,7 @@ const say = (el, text, kind) => {
 };
 
 export async function loadSettings() {
-  await Promise.all([loadAutoblockSettings(), loadVpnSettings(), loadReviewSettings(), loadNotify(), loadOutbox()]);
+  await Promise.all([loadAutoblockSettings(), loadVpnSettings(), loadReviewSettings(), loadNotify(), loadOutbox(), loadChat().then(loadLicenseSettings)]);
 }
 
 // ------------------------------------------------------------------ rà soát định kỳ
@@ -553,6 +554,8 @@ $("#tc-save").addEventListener("click", async () => {
 // ------------------------------------------------------------------ hàng đợi
 const OB = { pending: ["chip--warn", "Đang chờ"], sent: ["chip--ok", "Đã gửi"], failed: ["chip--err", "Thất bại"] };
 
+const CHANNEL = { teams: "Teams", discord: "Discord" }; // email: hiện danh sách người nhận
+
 async function loadOutbox() {
   const tb = $("#ob-table tbody");
   tableMessage(tb, 5, "loading");
@@ -562,11 +565,12 @@ async function loadOutbox() {
     if (!r.emails.length) return tableMessage(tb, 5, "empty", "Chưa có email nào.");
     tb.innerHTML = r.emails.map((m) => {
       const [cls, label] = OB[m.status] || ["", m.status];
+      const who = CHANNEL[m.channel] || m.to.map(esc).join("<br>");
       return `<tr>
         <td class="nowrap mono tiny">${esc(fmtTime(m.sent_at || m.created_at))}</td>
         <td class="nowrap"><span class="chip ${cls}">${label}</span></td>
         <td>${esc(m.subject)}</td>
-        <td class="tiny">${m.to.map(esc).join("<br>")}</td>
+        <td class="tiny">${who}</td>
         <td class="tiny">${m.attempts}${m.last_error ? ` · <span class="text-err">${esc(m.last_error)}</span>` : ""}${
           m.status === "pending" && m.attempts ? `<div class="muted">thử lại ${esc(fmtTime(m.next_attempt_at))}</div>` : ""}</td>
       </tr>`;
@@ -591,4 +595,139 @@ $("#ob-run").addEventListener("click", async () => {
     toast(ex.message, "err");
   }
   setBusy(btn, false, "Chạy ngay");
+});
+
+// ------------------------------------------------------------------ kênh thông báo (Teams / Discord)
+let chatCfg = { has_teams: false, has_discord: false };
+
+async function loadChat() {
+  try {
+    chatCfg = await api("/api/notify/chat");
+  } catch (ex) {
+    toast(ex.message, "err");
+    return;
+  }
+  const info = { teams: [chatCfg.has_teams, chatCfg.teams_host], discord: [chatCfg.has_discord, "discord.com"] };
+  for (const [ch, [has, host]] of Object.entries(info)) {
+    $(`#chat-${ch}-url`).value = "";
+    $(`#chat-${ch}-url`).placeholder = has ? `Đã lưu (host: ${host}) — dán URL mới để thay` : "Dán URL webhook";
+    $(`#chat-${ch}-state`).textContent = has ? "Đã cấu hình" : "Chưa cấu hình";
+    $(`#chat-${ch}-state`).className = `chip ${has ? "chip--ok" : ""}`;
+    $(`#chat-${ch}-test`).disabled = !has;
+    $(`#chat-${ch}-clear`).disabled = !has;
+  }
+}
+
+for (const ch of ["teams", "discord"]) {
+  const msg = () => $(`#chat-${ch}-msg`);
+  $(`#chat-${ch}-form`).addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const url = $(`#chat-${ch}-url`).value.trim();
+    if (!url) return say(msg(), "Dán URL webhook trước khi lưu.", "error");
+    try {
+      await api("/api/notify/chat", { method: "PUT", body: { [`${ch}_url`]: url } });
+      await loadChat();
+      say(msg(), "Đã lưu webhook.", "ok");
+      loadLicenseSettings();
+    } catch (ex) {
+      say(msg(), ex.message, "error");
+    }
+  });
+  $(`#chat-${ch}-test`).addEventListener("click", async () => {
+    const btn = $(`#chat-${ch}-test`);
+    setBusy(btn, true, "Đang gửi…");
+    try {
+      await api("/api/notify/chat/test", { method: "POST", body: { channel: ch } });
+      say(msg(), "Đã gửi tin thử.", "ok");
+    } catch (ex) {
+      say(msg(), ex.message, "error");
+    }
+    setBusy(btn, false, "Gửi thử");
+  });
+  $(`#chat-${ch}-clear`).addEventListener("click", async () => {
+    if (!(await confirmAction({ title: `Xóa webhook ${ch === "teams" ? "Teams" : "Discord"}?`, ok: "Xóa",
+      html: "<p>Thông báo qua kênh này sẽ dừng cho tới khi cấu hình lại.</p>" }))) return;
+    try {
+      await api("/api/notify/chat", { method: "PUT", body: { [`clear_${ch}`]: true } });
+      await loadChat();
+      say(msg(), "Đã xóa webhook.", "ok");
+      loadLicenseSettings();
+    } catch (ex) {
+      say(msg(), ex.message, "error");
+    }
+  });
+}
+
+// ------------------------------------------------------------------ License
+const errText = (ex) => (Array.isArray(ex.message) ? ex.message.map((d) => d.msg || JSON.stringify(d)).join("; ") : ex.message);
+
+async function loadLicenseSettings() {
+  try {
+    const r = await api("/api/settings/license");
+    $("#ls-enabled").checked = r.enabled;
+    $("#ls-days").value = (r.reminder_days || []).join(", ");
+    $("#ls-weekly").checked = r.expired_weekly;
+    $("#ls-emails").value = (Array.isArray(r.emails) ? r.emails : []).join("\n");
+    $("#ls-ch-email").checked = r.channels.email;
+    $("#ls-ch-teams").checked = r.channels.teams;
+    $("#ls-ch-discord").checked = r.channels.discord;
+    $("#ls-note-teams").textContent = chatCfg.has_teams ? "" : "— chưa cấu hình webhook";
+    $("#ls-note-discord").textContent = chatCfg.has_discord ? "" : "— chưa cấu hình webhook";
+    $("#ls-s-enabled").checked = r.sophos.enabled;
+    $("#ls-s-id").value = r.sophos.client_id || "";
+    $("#ls-w-enabled").checked = r.watchguard.enabled;
+    $("#ls-w-base").value = r.watchguard.base_url || "";
+    $("#ls-w-acc").value = r.watchguard.account_id || "";
+    $("#ls-w-aid").value = r.watchguard.access_id || "";
+    // ô bí mật luôn để trống; placeholder cho biết đã có giá trị lưu
+    const keep = "•••• đã lưu — để trống giữ nguyên";
+    for (const [id, has] of [["#ls-s-secret", r.sophos.has_client_secret], ["#ls-w-pass", r.watchguard.has_password], ["#ls-w-key", r.watchguard.has_api_key]]) {
+      $(id).value = "";
+      $(id).placeholder = has ? keep : "";
+    }
+    for (const id of ["#ls-s-clear", "#ls-w-clear-pass", "#ls-w-clear-key"]) $(id).checked = false;
+    $("#ls-state").innerHTML = syncStateHtml(r.state, { sophos: r.sophos.enabled, watchguard: r.watchguard.enabled });
+    $("#ls-save").disabled = false;
+  } catch (ex) {
+    $("#ls-save").disabled = true; // chưa tải được cấu hình: không cho lưu đè bằng form rỗng
+    say($("#ls-msg"), `Không tải được cấu hình license: ${errText(ex)}`, "error");
+  }
+}
+
+$("#ls-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const days = $("#ls-days").value.split(/[,\s]+/).filter(Boolean).map(Number);
+  if (!days.length || days.length > 8 || days.some((d) => !Number.isInteger(d) || d < 0 || d > 365))
+    return say($("#ls-msg"), "Mốc nhắc phải là 1–8 số nguyên từ 0 đến 365 ngày, cách nhau bằng dấu phẩy.", "error");
+  const secret = (id) => $(id).value || undefined; // trống = giữ cũ (JSON bỏ khóa undefined)
+  const body = {
+    enabled: $("#ls-enabled").checked, reminder_days: days, expired_weekly: $("#ls-weekly").checked,
+    emails: $("#ls-emails").value,
+    channels: { email: $("#ls-ch-email").checked, teams: $("#ls-ch-teams").checked, discord: $("#ls-ch-discord").checked },
+    sophos: { enabled: $("#ls-s-enabled").checked, client_id: $("#ls-s-id").value.trim(),
+      client_secret: secret("#ls-s-secret"), clear_client_secret: $("#ls-s-clear").checked },
+    watchguard: { enabled: $("#ls-w-enabled").checked, base_url: $("#ls-w-base").value.trim(),
+      account_id: $("#ls-w-acc").value.trim(), access_id: $("#ls-w-aid").value.trim(),
+      password: secret("#ls-w-pass"), clear_password: $("#ls-w-clear-pass").checked,
+      api_key: secret("#ls-w-key"), clear_api_key: $("#ls-w-clear-key").checked },
+  };
+  try {
+    await api("/api/settings/license", { method: "PUT", body });
+    say($("#ls-msg"), "Đã lưu cấu hình license.", "ok");
+    loadLicenseSettings();
+  } catch (ex) {
+    say($("#ls-msg"), errText(ex), "error");
+  }
+});
+
+$("#ls-sync").addEventListener("click", async () => {
+  const btn = $("#ls-sync");
+  setBusy(btn, true, "Đang đồng bộ…");
+  try {
+    syncToast(await api("/api/licenses/sync", { method: "POST" }));
+    await loadLicenseSettings();
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+  setBusy(btn, false);
 });

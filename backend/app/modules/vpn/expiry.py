@@ -4,7 +4,7 @@ Quy ước tên rule đang vận hành ở HSC (docs/architecture.md §5.4):
     "THAM.NQ expire 23/04/2027"
     "RMS RESEARCH - CHAU.NB expire 19/10/2027"
     "RMS RESEARCH - NHAN.NDT 30/06/2027"            (thiếu chữ expire)
-    "HR team testing HRIS - expire 31/12/2026"
+    "HR team testing HRIS - expire 31/07/2027"
     "VPN - RMS RESEARCH GROUP access Factset Server" (không có ngày)
 Ngày luôn hiểu là dd/mm/yyyy (chấp nhận / . - làm dấu phân cách, ngày/tháng 1–2 chữ số). Ngày không hợp lệ
 (31/02/2027) KHÔNG được đoán → trạng thái "Không đọc được tên" (nếu không có Schedule bù lại).
