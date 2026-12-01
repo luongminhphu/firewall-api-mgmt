@@ -52,3 +52,9 @@
   - `run_all.sh`: 36/36 bộ sạch.
   - Trên PostgreSQL, các bộ `license`, `notify`, `db_migrate`, `chat_notify`, `contract` đều sạch.
   - `policy.py` không đổi.
+
+## 2026-12-01: Sửa lỗi 2.7.1
+- Người dùng báo: đồng bộ Sophos Central lỗi "Chỉ hỗ trợ credential cấp tenant", vì credential của họ là cấp organization.
+- Cách sửa: liệt kê tenant qua `/organization|partner/v1/tenants` (theo tài liệu Sophos), rồi đọc license từng tenant.
+- Bỏ qua Gate theo cowork Bước 2, vì đây là sửa lỗi nhỏ, đã rõ nguyên nhân.
+- Test: `license_test` đã thêm ca organization / partner.

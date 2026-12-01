@@ -80,10 +80,37 @@ def fetch_sophos(cfg: dict) -> tuple[list[dict], int | None]:
         raise CloudError("Sophos token: không có access_token")
     auth = {"Authorization": f"Bearer {tok}"}
     who = _call("Sophos whoami", "GET", f"{settings.SOPHOS_API_URL}/whoami/v1", headers=auth)
-    if who.get("idType") != "tenant" or not who.get("id"):
-        raise CloudError("Chỉ hỗ trợ credential cấp tenant")
-    hdr = {**auth, "X-Tenant-ID": str(who["id"])}
-    rows, serials, total_items, page, t0 = [], set(), None, 1, time.monotonic()
+    kind, wid, t0 = who.get("idType"), who.get("id"), time.monotonic()
+    if not wid or kind not in ("tenant", "organization", "partner"):
+        raise CloudError("Sophos whoami: loại credential không hỗ trợ")
+    tenants = [str(wid)] if kind == "tenant" else _sophos_tenants(auth, kind, str(wid), t0)
+    rows = []
+    for tid in tenants:
+        rows += _sophos_tenant({**auth, "X-Tenant-ID": tid}, t0)
+    return rows, None
+
+
+def _sophos_tenants(auth: dict, kind: str, wid: str, t0: float) -> list[str]:
+    """Credential cấp organization / partner: liệt kê tenant (/organization|partner/v1/tenants), đọc license từng tenant.
+    Licensing API dùng host toàn cục kèm X-Tenant-ID nên không cần apiHost của tenant."""
+    hdr = {**auth, ("X-Organization-ID" if kind == "organization" else "X-Partner-ID"): wid}
+    out, page = [], 1
+    while True:
+        _check_time("Sophos tenants", t0)
+        if page > SOPHOS_MAX_PAGES:
+            raise CloudError(f"Sophos tenants: quá {SOPHOS_MAX_PAGES} trang")
+        d = _call("Sophos tenants", "GET", f"{settings.SOPHOS_API_URL}/{kind}/v1/tenants", headers=hdr,
+                  params={"page": page, "pageSize": 100, **({"pageTotal": "true"} if page == 1 else {})})
+        items = d.get("items") or []
+        out += [str(t["id"]) for t in items if isinstance(t, dict) and t.get("id")]
+        tp = (d.get("pages") or {}).get("total")
+        if not items or (isinstance(tp, int) and not isinstance(tp, bool) and page >= tp):
+            return out
+        page += 1
+
+
+def _sophos_tenant(hdr: dict, t0: float) -> list[dict]:
+    rows, serials, total_items, page = [], set(), None, 1
     while True:
         _check_time("Sophos license", t0)
         if page > SOPHOS_MAX_PAGES:
@@ -112,7 +139,7 @@ def fetch_sophos(cfg: dict) -> tuple[list[dict], int | None]:
         page += 1
     if isinstance(total_items, int) and not isinstance(total_items, bool) and len(serials) != total_items:
         raise CloudError(f"Sophos license: đọc {len(serials)}/{total_items} thiết bị (thiếu trang)")
-    return rows, None
+    return rows
 
 
 def fetch_watchguard(cfg: dict) -> tuple[list[dict], int | None]:

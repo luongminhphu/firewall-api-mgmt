@@ -120,9 +120,14 @@ chk("Sophos không có pages.total (≥2 trang): đủ 8 dòng, không lỗi", l
 mk.post("/_sophos/_set", json={"no_total": False, "short": True})
 sync()
 chk("trả thiếu trang: lỗi, không xóa", "thiếu" in lic()["state"]["sophos"]["last_error"] and len(rows("sophos")) == 8)
-mk.post("/_sophos/_set", json={"short": False, "id_type": "partner"})
+for kind in ("organization", "partner"):
+    mk.post("/_sophos/_set", json={"short": False, "id_type": kind})
+    sync()
+    so = lic()["state"]["sophos"]
+    chk(f"credential cấp {kind}: liệt kê tenant rồi đọc license", not so["last_error"] and len(rows("sophos")) == 8, so)
+mk.post("/_sophos/_set", json={"id_type": "user"})
 sync()
-chk("credential không phải tenant → lỗi rõ", "tenant" in lic()["state"]["sophos"]["last_error"] and len(rows("sophos")) == 8)
+chk("loại credential lạ → lỗi rõ", "không hỗ trợ" in lic()["state"]["sophos"]["last_error"] and len(rows("sophos")) == 8)
 mk.post("/_sophos/_set", json={"id_type": "tenant", "drop": "S1003"})
 sync()
 s3 = lic()["state"]["sophos"]
