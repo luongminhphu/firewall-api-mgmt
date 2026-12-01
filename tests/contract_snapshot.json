@@ -675,6 +675,7 @@
    "emails": [],
    "enabled": "*",
    "expired_weekly": "*",
+   "muted_serials": [],
    "reminder_days": [
     "*"
    ],
@@ -937,6 +938,7 @@
   "PUT /api/autoblock/settings",
   "PUT /api/branding/logo",
   "PUT /api/firewalls/{fw_id}",
+  "PUT /api/licenses/alerts",
   "PUT /api/licenses/{lid}",
   "PUT /api/notify/chat",
   "PUT /api/notify/contacts",

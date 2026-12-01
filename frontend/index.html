@@ -750,6 +750,8 @@ Ví dụ:
                 <p class="muted tiny">Đọc từ Sophos Central / WatchGuard Cloud (chỉ đọc) hoặc nhập tay. App chỉ theo dõi hạn và nhắc gia hạn, không gia hạn hay kích hoạt license.</p>
               </div>
               <div class="row row--tight">
+                <button class="btn" id="l-alert-on" type="button" hidden>Bật nhắc tất cả</button>
+                <button class="btn" id="l-alert-off" type="button" hidden>Tắt nhắc tất cả</button>
                 <button class="btn" id="l-sync" type="button" hidden>Đồng bộ ngay</button>
                 <button class="btn btn--primary" id="l-add" type="button" hidden>Thêm license</button>
               </div>
@@ -760,12 +762,13 @@ Ví dụ:
               <summary>Lọc <span class="filter-count muted tiny"></span></summary>
             <div class="filters">
               <label class="field"><span>Hãng</span><select id="l-vendor" class="select"><option value="">Tất cả</option><option value="sophos">Sophos</option><option value="watchguard">WatchGuard</option></select></label>
+              <label class="field"><span>Nhắc gia hạn</span><select id="l-alert" class="select"><option value="">Tất cả</option><option value="on">Đang nhắc</option><option value="off">Đã tắt</option></select></label>
               <label class="field"><span>Thiết bị / serial / gói</span><input id="l-q" type="search" placeholder="vd: XG125 hoặc Protection" /></label>
             </div>
             </details>
             <div class="table-wrap">
               <table class="table" id="l-table">
-                <thead><tr><th>Hãng</th><th>Thiết bị</th><th>Serial</th><th>Gói</th><th>Hết hạn</th><th>Còn</th><th>Trạng thái</th><th>Nguồn</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
+                <thead><tr><th>Thiết bị / Gói</th><th>Serial</th><th>Số gói / Loại</th><th>Hết hạn</th><th>Còn</th><th>Trạng thái</th><th>Nhắc / Nguồn</th><th><span class="sr-only">Thao tác</span></th></tr></thead>
                 <tbody></tbody>
               </table>
             </div>

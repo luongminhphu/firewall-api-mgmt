@@ -60,6 +60,11 @@ class SettingsIn(_In):
     watchguard: WatchguardIn | None = None
 
 
+class AlertIn(_In):
+    serials: list[str] | None = None
+    alert: bool | None = None
+
+
 class ManualIn(_In):
     vendor: str
     serial: str = Field(min_length=1, max_length=128)
@@ -131,6 +136,15 @@ def license_create(request: Request, payload: ManualIn = Body(...), db: Session 
           client_ip=client_ip_of(request), message=f"Nhập tay license {f['product']} hết hạn {f['end_date']}"[:300])
     db.commit()
     return next(i for i in service.list_licenses(db) if i["id"] == row.id)
+
+
+@router.put("/api/licenses/alerts")
+def licenses_alerts(request: Request, payload: AlertIn = Body(...), db: Session = Depends(get_session),
+                    p: dict = Depends(admin)):
+    if payload.alert is None:
+        raise AppError(400, "Thiếu trường alert (true / false)")
+    muted = lset.set_alert(db, payload.serials, payload.alert, actor=p["user"], client_ip=client_ip_of(request))
+    return {"muted_serials": muted}
 
 
 @router.put("/api/licenses/{lid}")

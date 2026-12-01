@@ -97,3 +97,22 @@ và Discord (webhook). Yêu cầu của người dùng ngày 01/12/2026.
 | T-03 | `license/planner.py` (hàm thuần) + bước `license` trong `notify.run_cycle` + `tests/license_test.py` đầy đủ | T-02 | TB | done |
 | T-04 | Frontend: trang `#licenses`, thẻ Cài đặt License + Kênh thông báo, thẻ Tổng quan; ui_smoke | T-02 | Thấp | done |
 | T-05 | Contract snapshot, README, `docs/architecture.md` §31, `roadmap-infra` F6, phiên bản 2.7.0 | T-03, T-04 | Thấp | done |
+
+# Bổ sung 2.8.0 (01/12/2026): nhóm theo serial + chọn thiết bị nhận cảnh báo
+Yêu cầu của người dùng: mục License phân nhóm theo serial number, và chỉ gửi cảnh báo cho một số nhóm được chọn; các nhóm còn lại không gửi.
+- D16: Lưu danh sách tắt nhắc `muted_serials` (so khớp không phân biệt hoa thường) trong `license.settings`.
+  - Thiết bị mới mặc định **được nhắc**, để không bỏ sót im lặng.
+  - Người dùng chọn chỉ nhắc một số thiết bị bằng cách tắt nhắc các thiết bị còn lại; có thêm nút "Tắt tất cả / Bật tất cả".
+- D17: API mới `PUT /api/licenses/alerts` (chỉ admin) nhận `{"serials": [...], "alert": bool}`, có audit.
+  - `GET /api/licenses` thêm `alert: bool` cho mỗi dòng.
+  - Ghi lại contract snapshot có chủ đích.
+- D18: Planner bỏ qua mọi dòng thuộc serial đang tắt nhắc, áp dụng cho cả email và chat.
+- D19: Tab License hiển thị theo nhóm serial.
+  - Mỗi nhóm có một hàng đầu nhóm: thiết bị, model, serial, số gói, trạng thái xấu nhất, hạn gần nhất còn hiệu lực, công tắc "Nhắc" (chỉ admin).
+  - Các gói nằm bên dưới, thu gọn được.
+  - Phân trang theo nhóm.
+  - Bộ lọc: "Nhắc: tất cả / đang nhắc / đã tắt".
+
+| ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
+|----|-------|-----------|--------|------------|
+| T-06 | Backend D16–D18, frontend D19, test, contract, tài liệu, phiên bản 2.8.0 | — | TB | done |

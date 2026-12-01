@@ -230,6 +230,27 @@ const confirmOk = async (page) => {
     await page.waitForSelector("#l-table tbody tr");
     chk("License: có bảng hoặc trạng thái rỗng, chip đếm, nút admin", (await page.$$("#l-cards [data-status]")).length === 4
       && await visible(page, "#l-add") && await visible(page, "#l-sync"));
+    // nhóm theo serial: nhập tay 2 gói cùng serial → 1 hàng nhóm, mở sẵn khi lọc, thu / bung được, công tắc nhắc gọi API
+    for (const [product, end] of [["Smoke Support", "2031-01-01"], ["Smoke Trial", "2021-01-01"]])
+      await fetch(`${B}/api/licenses`, { method: "POST", headers: { "X-Auth-Token": admin, "Content-Type": "application/json" },
+        body: JSON.stringify({ vendor: "sophos", serial: "SMOKE-GRP-1", product, end_date: end, device_name: "FW-SMOKE" }) });
+    await page.fill("#l-q", "SMOKE-GRP-1");
+    await page.waitForSelector('#l-table tr.lic-group [data-alert="SMOKE-GRP-1"]');
+    chk("License: nhóm serial có hàng đầu nhóm, mở sẵn khi có lọc q",
+      (await page.$$("#l-table tr.lic-group")).length === 1 && (await page.$$("#l-table tr.lic-pkg")).length === 2
+      && (await page.getAttribute("#l-table [data-toggle]", "aria-expanded")) === "true");
+    await page.click("#l-table [data-toggle]");
+    chk("License: thu gọn nhóm", (await page.$$("#l-table tr.lic-pkg")).length === 0
+      && (await page.getAttribute("#l-table [data-toggle]", "aria-expanded")) === "false");
+    await page.click("#l-table [data-toggle]");
+    chk("License: bung lại nhóm", (await page.$$("#l-table tr.lic-pkg")).length === 2);
+    if (process.env.LIC_SHOT) await page.screenshot({ path: process.env.LIC_SHOT });
+    await page.uncheck('#l-table [data-alert="SMOKE-GRP-1"]');
+    await page.waitForSelector('#l-table [data-alert="SMOKE-GRP-1"]:not(:checked)');
+    chk("License: tắt nhắc qua công tắc → API ghi nhận",
+      (await (await fetch(`${B}/api/licenses`, { headers: { "X-Auth-Token": admin } })).json()).items
+        .filter((i) => i.serial === "SMOKE-GRP-1").every((i) => i.alert === false));
+    await page.fill("#l-q", "");
     await tab(page, "settings");
     await page.click('#st-nav [data-st="license"]');
     chk("Cài đặt › License: có form", await visible(page, "#ls-form") && await visible(page, "#ls-s-id") && await visible(page, "#ls-w-base"));

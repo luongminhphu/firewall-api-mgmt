@@ -9,7 +9,7 @@ import { toast } from "../components/toast.js";
 import { can } from "../store.js";
 import { $, applyFilterParams, esc, fmtTime } from "../util.js";
 
-const ls = { status: "", page: 1, items: [], loaded: false, total: 0 };
+const ls = { status: "", page: 1, items: [], loaded: false, total: 0, open: new Set(), alertF: "", autoOpen: false };
 const STATUS = [["expiring", "Sắp hết hạn", "warn"], ["expired", "Đã hết hạn", "err"], ["active", "Còn hạn", ""], ["perpetual", "Vĩnh viễn", ""]];
 const CHIP = { active: "chip--ok", expiring: "chip--warn", expired: "chip--err", perpetual: "", unknown: "chip--warn" };
 const LABEL = { active: "Còn hạn", expiring: "Sắp hết hạn", expired: "Đã hết hạn", perpetual: "Vĩnh viễn", unknown: "Không đọc được ngày" };
@@ -55,22 +55,41 @@ function renderCards(summary) {
   }).join("")}</div>`;
 }
 
-function render() {
-  const tb = $("#l-table tbody");
-  const pg = pageSlice(ls.items, ls.page);
-  ls.page = pg.page;
-  const admin = can("admin");
-  if (!ls.items.length) {
-    const filtered = ls.status || $("#l-q").value.trim() || $("#l-vendor").value;
-    tableMessage(tb, 9, "empty", filtered && ls.total ? "Không có license khớp bộ lọc." : "Chưa có license. Cấu hình Sophos Central / WatchGuard Cloud ở Cài đặt › License, hoặc thêm tay.");
-    if (admin && !(filtered && ls.total))
-      tb.querySelector("p").insertAdjacentHTML("beforeend", ` <a href="#settings" data-open-license>Mở Cài đặt</a>`);
-  } else
-    tb.innerHTML = pg.rows.map((x) => `<tr>
-      <td>${esc(VENDOR[x.vendor] || x.vendor)}</td>
-      <td><div>${esc(x.device_name || "—")}</div>${x.model ? `<div class="muted tiny">${esc(x.model)}</div>` : ""}</td>
-      <td class="mono tiny">${esc(x.serial)}</td>
-      <td><div>${esc(x.product)}</div>${x.license_type ? `<div class="muted tiny">${esc(x.license_type)}</div>` : ""}</td>
+const PRIO = ["expiring", "active", "expired", "perpetual"]; // trạng thái nhóm: gói đang chạy thắng trial cũ
+const keyOf = (x) => (x.serial ? `s:${x.serial.toUpperCase()}` : `v:${x.vendor}|${x.device_name}`);
+
+function groupItems(items) {
+  const m = new Map();
+  for (const x of items) {
+    const k = keyOf(x);
+    if (!m.has(k)) m.set(k, { key: k, serial: x.serial, vendor: x.vendor, device_name: x.device_name, model: x.model, alert: x.alert !== false, items: [] });
+    m.get(k).items.push(x);
+  }
+  return [...m.values()];
+}
+
+function groupHtml(g, open, admin) {
+  const cnt = {};
+  for (const x of g.items) cnt[x.status] = (cnt[x.status] || 0) + 1;
+  const status = PRIO.find((k) => cnt[k]) || g.items[0].status;
+  const near = g.items.filter((x) => (x.status === "active" || x.status === "expiring") && x.end_date).map((x) => x.end_date).sort()[0];
+  const chips = STATUS.filter(([k]) => cnt[k]).map(([k, label]) => `${cnt[k]} ${label.toLowerCase()}`).join(" · ");
+  const sw = !g.serial ? "—" : admin
+    ? `<label class="check"><input type="checkbox" data-alert="${esc(g.serial)}"${g.alert ? " checked" : ""} aria-label="Nhắc gia hạn ${esc(g.serial)}" /> <span>Nhắc gia hạn</span></label>`
+    : `<span class="chip ${g.alert ? "chip--ok" : ""}">${g.alert ? "Đang nhắc" : "Đã tắt nhắc"}</span>`;
+  const head = `<tr class="lic-group" data-group="${esc(g.key)}">
+    <td><button class="btn btn--sm btn--ghost" type="button" data-toggle="${esc(g.key)}" aria-expanded="${open}" aria-label="${open ? "Thu gọn" : "Mở"} các gói">${open ? "▾" : "▸"}</button>
+      <strong>${esc(VENDOR[g.vendor] || g.vendor)}</strong> ${esc(g.device_name || "—")}${g.model ? `<div class="muted tiny">${esc(g.model)}</div>` : ""}</td>
+    <td class="mono tiny">${esc(g.serial || "—")}</td>
+    <td><div>${g.items.length} gói</div><div class="muted tiny">${esc(chips)}</div></td>
+    <td class="nowrap mono">${near ? fmtDate(near) : "—"}</td>
+    <td></td>
+    <td><span class="chip ${CHIP[status] || ""}">${esc(LABEL[status] || status)}</span></td>
+    <td>${sw}</td><td></td></tr>`;
+  if (!open) return head;
+  return head + g.items.map((x) => `<tr class="lic-pkg">
+      <td><div>${esc(x.product)}</div></td><td></td>
+      <td class="tiny">${esc(x.license_type || "—")}</td>
       <td class="nowrap mono">${fmtDate(x.end_date)}</td>
       <td class="nowrap">${daysText(x.days_left)}</td>
       <td><span class="chip ${CHIP[x.status] || ""}">${esc(LABEL[x.status] || x.status)}</span></td>
@@ -78,7 +97,32 @@ function render() {
       <td class="nowrap">${admin && x.source === "manual"
         ? `<button class="btn btn--sm" type="button" data-edit="${x.id}">Sửa</button> <button class="btn btn--sm btn--ghost" type="button" data-del="${x.id}">Xóa</button>` : ""}</td>
     </tr>`).join("");
-  renderPager($("#l-pager"), { page: pg.page, pages: pg.pages, total: ls.items.length }, (p) => { ls.page = p; render(); });
+}
+
+const shown = () => groupItems(ls.items).filter((g) => !ls.alertF || (ls.alertF === "on") === g.alert);
+
+function render() {
+  const tb = $("#l-table tbody");
+  const groups = shown();
+  const pg = pageSlice(groups, ls.page, 20);
+  ls.page = pg.page;
+  const admin = can("admin");
+  $("#l-alert-on").hidden = $("#l-alert-off").hidden = !admin;
+  if (!groups.length) {
+    const filtered = ls.status || $("#l-q").value.trim() || $("#l-vendor").value || ls.alertF;
+    tableMessage(tb, 8, "empty", filtered && ls.total ? "Không có license khớp bộ lọc." : "Chưa có license. Cấu hình Sophos Central / WatchGuard Cloud ở Cài đặt › License, hoặc thêm tay.");
+    if (admin && !(filtered && ls.total))
+      tb.querySelector("p").insertAdjacentHTML("beforeend", ` <a href="#settings" data-open-license>Mở Cài đặt</a>`);
+  } else
+    tb.innerHTML = pg.rows.map((g) => groupHtml(g, ls.open.has(g.key), admin)).join("");
+  renderPager($("#l-pager"), { page: pg.page, pages: pg.pages, total: groups.length }, (p) => { ls.page = p; render(); });
+}
+
+async function setAlert(serials, alert) {
+  const r = await api("/api/licenses/alerts", { method: "PUT", body: { serials, alert } });
+  const set = new Set(serials.map((x) => x.toUpperCase()));
+  for (const x of ls.items) if (set.has(x.serial.toUpperCase())) x.alert = alert;
+  return r;
 }
 
 export async function loadLicenses(p) {
@@ -91,22 +135,26 @@ export async function loadLicenses(p) {
     ls.page = 1;
   }
   const tb = $("#l-table tbody");
-  if (!ls.loaded) tableMessage(tb, 9, "loading");
+  if (!ls.loaded) tableMessage(tb, 8, "loading");
   try {
     const r = await api(`/api/licenses?${params()}`);
     ls.loaded = true;
     ls.items = r.items;
     $("#l-sync-status").innerHTML = syncStateHtml(r.state, r.sources);
     ls.total = r.items.length;
+    if (ls.autoOpen) { // có lọc status / q: mở sẵn các nhóm khớp
+      ls.autoOpen = false;
+      if (ls.status || $("#l-q").value.trim()) for (const x of r.items) ls.open.add(keyOf(x));
+    }
     if (!r.items.length && params().toString()) ls.total = (await api("/api/licenses")).items.length; // lọc ra rỗng: kiểm tra có license nào không
     renderCards(r.summary);
     render();
   } catch (ex) {
-    tableMessage(tb, 9, "error", ex.message);
+    tableMessage(tb, 8, "error", ex.message);
   }
 }
 
-const reload = () => { ls.page = 1; loadLicenses(); };
+const reload = () => { ls.page = 1; ls.autoOpen = true; loadLicenses(); };
 $("#l-vendor").addEventListener("change", reload);
 $("#l-q").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(reload, 300); });
 $("#l-cards").addEventListener("click", (e) => {
@@ -115,7 +163,40 @@ $("#l-cards").addEventListener("click", (e) => {
   ls.status = ls.status === b.dataset.status ? "" : b.dataset.status; // bấm lại → bỏ lọc
   reload();
 });
+$("#l-alert").addEventListener("change", () => { ls.alertF = $("#l-alert").value; ls.page = 1; render(); });
+$("#l-table").addEventListener("change", async (e) => {
+  const cb = e.target.closest("[data-alert]");
+  if (!cb) return;
+  try {
+    await setAlert([cb.dataset.alert], cb.checked);
+    toast(cb.checked ? "Đã bật nhắc gia hạn" : "Đã tắt nhắc gia hạn", "ok");
+    render();
+  } catch (ex) {
+    cb.checked = !cb.checked;
+    toast(ex.message, "err");
+  }
+});
+async function bulkAlert(alert) {
+  const serials = shown().map((g) => g.serial).filter(Boolean);
+  if (!serials.length) return toast("Không có thiết bị nào đang hiển thị", "");
+  if (!alert && !(await confirmAction({ title: "Tắt nhắc gia hạn?", ok: "Tắt nhắc",
+    html: `<p>Tắt nhắc gia hạn cho <strong>${serials.length}</strong> thiết bị đang hiển thị. Các thiết bị này sẽ không nhận email, Teams hay Discord.</p>` }))) return;
+  try {
+    for (let i = 0; i < serials.length; i += 500) await setAlert(serials.slice(i, i + 500), alert);
+    toast(`${alert ? "Đã bật" : "Đã tắt"} nhắc ${serials.length} thiết bị`, "ok");
+  } catch (ex) {
+    toast(ex.message, "err");
+  }
+  loadLicenses();
+}
+$("#l-alert-on").addEventListener("click", () => bulkAlert(true));
+$("#l-alert-off").addEventListener("click", () => bulkAlert(false));
 $("#l-table").addEventListener("click", (e) => {
+  const tg = e.target.closest("[data-toggle]");
+  if (tg) {
+    ls.open.has(tg.dataset.toggle) ? ls.open.delete(tg.dataset.toggle) : ls.open.add(tg.dataset.toggle);
+    return render();
+  }
   if (e.target.closest("[data-open-license]")) {
     e.preventDefault();
     $('#st-nav [data-st="license"]').click(); // chọn nhóm (nhớ lại cho lần sau) rồi mở tab Cài đặt

@@ -144,7 +144,8 @@ def plan_now(db: Session, today: dt.date | None = None) -> dict:
     recipients = cfg["emails"] or nplanner.get_cfg(db)["infra_emails"]
     c, ch = chat.get(db), cfg["channels"]
     chat_ok = {"teams": bool(ch["teams"] and c["has_teams"]), "discord": bool(ch["discord"] and c["has_discord"])}
-    msgs = plan(service.list_licenses(db, today), cfg, recipients, chat_ok, today, app_settings.APP_BASE_URL.rstrip("/"))
+    rows = [r for r in service.list_licenses(db, today) if r.get("alert", True)]  # serial tắt nhắc: bỏ
+    msgs = plan(rows, cfg, recipients, chat_ok, today, app_settings.APP_BASE_URL.rstrip("/"))
     kept = []
     for m in msgs:
         if m["kind"] == "license_digest":  # tập nhóm co lại so với tin trước → không gửi lại

@@ -58,3 +58,6 @@
 - Cách sửa: liệt kê tenant qua `/organization|partner/v1/tenants` (theo tài liệu Sophos), rồi đọc license từng tenant.
 - Bỏ qua Gate theo cowork Bước 2, vì đây là sửa lỗi nhỏ, đã rõ nguyên nhân.
 - Test: `license_test` đã thêm ca organization / partner.
+
+## 2026-12-01: 2.8.0 nhóm theo serial + bật/tắt nhắc từng thiết bị
+- T-06 xong. run_all 36/36 sạch; license_test sạch trên PostgreSQL. Bỏ Gate (rủi ro TB, không chạm vùng nhạy cảm).

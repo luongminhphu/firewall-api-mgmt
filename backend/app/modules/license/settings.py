@@ -21,7 +21,7 @@ from ..notify.smtp import parse_emails
 KEY = "license.settings"
 STATE_KEY = "license.state"
 DEFAULTS = {
-    "enabled": False, "reminder_days": [60, 30, 14, 7, 1], "expired_weekly": True, "emails": [],
+    "enabled": False, "reminder_days": [60, 30, 14, 7, 1], "expired_weekly": True, "emails": [], "muted_serials": [],
     "channels": {"email": True, "teams": False, "discord": False},
     "sophos": {"enabled": False, "client_id": "", "client_secret_enc": ""},
     "watchguard": {"enabled": False, "base_url": "", "account_id": "", "access_id": "", "password_enc": "",
@@ -78,7 +78,7 @@ def get(db: Session) -> dict:
     s, w = cfg["sophos"], cfg["watchguard"]
     return {
         "enabled": cfg["enabled"], "reminder_days": cfg["reminder_days"], "expired_weekly": cfg["expired_weekly"],
-        "emails": cfg["emails"], "channels": cfg["channels"],
+        "emails": cfg["emails"], "muted_serials": cfg["muted_serials"], "channels": cfg["channels"],
         "sophos": {"enabled": s["enabled"], "client_id": s["client_id"], "has_client_secret": bool(s["client_secret_enc"])},
         "watchguard": {"enabled": w["enabled"], "base_url": w["base_url"], "account_id": w["account_id"],
                        "access_id": w["access_id"], "has_password": bool(w["password_enc"]),
@@ -176,3 +176,22 @@ def update(db: Session, data: dict, *, actor: str, client_ip: str) -> dict:
           client_ip=client_ip, message="Cấu hình license đổi: " + (", ".join(changed) or "không đổi"))
     db.commit()
     return get(db)
+
+
+def set_alert(db: Session, serials: list, alert: bool, *, actor: str, client_ip: str) -> list[str]:
+    """Bật / tắt nhắc gia hạn theo serial (lưu danh sách tắt, chữ hoa). Không kiểm tra người nhận."""
+    if not isinstance(serials, list) or not 1 <= len(serials) <= 500 or \
+            not all(isinstance(x, str) and 1 <= len(x.strip()) <= 128 for x in serials):
+        raise AppError(400, "Danh sách serial gồm 1–500 chuỗi, mỗi serial 1–128 ký tự")
+    ids = list(dict.fromkeys(x.strip().upper() for x in serials))
+    cfg = raw(db)
+    cur = list(dict.fromkeys(str(x).upper() for x in cfg["muted_serials"]))
+    muted = [x for x in cur if x not in ids] if alert else cur + [x for x in ids if x not in cur]
+    if len(muted) > 2000:
+        raise AppError(400, "Tối đa 2000 thiết bị tắt nhắc")
+    cfg["muted_serials"] = muted
+    save_json(db, KEY, cfg, actor)
+    audit(db, action="license.alert", fw=None, target="license.alert", result="ok", actor=actor, client_ip=client_ip,
+          message=f"{'Bật' if alert else 'Tắt'} nhắc {len(ids)} thiết bị: {', '.join(ids[:10])}{'…' if len(ids) > 10 else ''}"[:300])
+    db.commit()
+    return muted
