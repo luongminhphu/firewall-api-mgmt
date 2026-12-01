@@ -260,8 +260,17 @@ try:
 
     c.put("/api/settings/smtp", headers=H, json={"enabled": True, "host": "127.0.0.1", "port": 2525, "security": "none",
                                                  "from_addr": "soc-rapid-block@hsc.com.vn"})
+    # tắt nhắc 1 serial (gửi chữ thường) trước lượt chạy đầu: serial đó không có thư / digest
+    target = next(i["serial"] for i in lic()["items"] if i["status"] == "expiring" and i["source"] != "manual")
+    r = c.put("/api/licenses/alerts", headers=H, json={"serials": [f" {target.lower()} "], "alert": False})
+    chk("PUT /api/licenses/alerts tắt 1 serial → 200", r.status_code == 200 and r.json()["muted_serials"] == [target.upper()], r.text)
+    same = [i for i in lic()["items"] if i["serial"].upper() == target.upper()]
+    chk("GET: mọi dòng của serial đó alert=false, serial khác alert=true",
+        same and all(i["alert"] is False for i in same) and all(i["alert"] for i in lic()["items"] if i not in same))
     r = c.post("/api/notify/run", headers=H)
     lm = [m for m in mails() if "[License]" in m["data"]]
+    chk("serial tắt nhắc → không có thư / digest nhắc nó", lm and not any(target in m["data"] for m in lm)
+        and target[:14] not in json.dumps(mk.get("/_workflow").json() + mk.get("/_discord").json()))
     chk("notify/run 200, contract response giữ nguyên khóa", r.status_code == 200 and {"sent", "failed", "retry", "pending"} <= set(r.json()), r.text)
     chk("mock SMTP nhận thư [License] tới infra@", len(lm) >= 3 and all(m["to"] == ["infra@hsc.com.vn"] for m in lm), len(lm))
     chk("Teams và Discord mỗi bên đúng 1 tin", len(mk.get("/_workflow").json()) == 1 and len(mk.get("/_discord").json()) == 1,
@@ -273,6 +282,11 @@ try:
     ob = c.get("/api/notify/outbox?limit=1000", headers=H).json()["emails"]
     chk("outbox có kênh teams / discord (license_digest)", {e["channel"] for e in ob if e["kind"] == "license_digest"} == {"teams", "discord"})
     chk("outbox không chứa URL / token webhook", TOK not in json.dumps(ob))
+    r = c.put("/api/licenses/alerts", headers=H, json={"serials": [target], "alert": True})
+    chk("bật lại → muted_serials rỗng", r.status_code == 200 and r.json()["muted_serials"] == [], r.text)
+    c.post("/api/notify/run", headers=H)
+    chk("bật lại → thư và digest có serial đó", any(target in m["data"] for m in mails() if "[License]" in m["data"])
+        and target[:14] in json.dumps(mk.get("/_workflow").json()), (target, len(mk.get("/_workflow").json()), len(mails())))
     c.put("/api/settings/smtp", headers=H, json={"enabled": False})
     put({"enabled": False})
     n_ob = len(c.get("/api/notify/outbox?limit=1000", headers=H).json()["emails"])
@@ -325,6 +339,21 @@ with SessionLocal() as db:
     db.commit()
 r1 = [digests([LA, LB], 0), digests([LB], 1), digests([LB, LC], 2)]
 chk("digest: A+B gửi; A rời không gửi; thêm C gửi", r1 == [1, 0, 1], r1)
+
+# ------------------------------------------------------------ API alerts: quyền, định dạng, audit
+al = lambda body, h=H: c.put("/api/licenses/alerts", headers=h, json=body)  # noqa: E731
+chk("viewer PUT /api/licenses/alerts → 403", al({"serials": ["X"], "alert": False}, V).status_code == 403)
+for name, body in (("rỗng", {"serials": [], "alert": False}), ("thiếu alert", {"serials": ["X"]}),
+                   ("quá 500", {"serials": [f"S{i}" for i in range(501)], "alert": False}),
+                   ("serial 200 ký tự", {"serials": ["A" * 200], "alert": False}), ("serial trắng", {"serials": ["  "], "alert": False})):
+    r = al(body)
+    chk(f"alerts body sai ({name}) → 400 tiếng Việt", r.status_code == 400 and r.json().get("detail"), r.text[:80])
+al({"serials": ["zz-1", "ZZ-1", "zz-2"], "alert": False})
+chk("không trùng, chữ hoa", al({"serials": ["zz-3"], "alert": False}).json()["muted_serials"] == ["ZZ-1", "ZZ-2", "ZZ-3"])
+al({"serials": ["ZZ-1", "ZZ-2", "ZZ-3"], "alert": True})
+chk("GET /api/settings/license có muted_serials", c.get("/api/settings/license", headers=H).json()["muted_serials"] == [])
+au = c.get("/api/audit", headers=H, params={"action": "license.alert"}).text
+chk("audit ghi license.alert", "license.alert" in au, au[:80])
 
 # ------------------------------------------------------------ RBAC
 chk("viewer GET /api/licenses → 200", c.get("/api/licenses", headers=V).status_code == 200)

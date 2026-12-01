@@ -109,7 +109,9 @@ def sync_all(trigger: str = "job", actor: str = "system", client_ip: str = "") -
 
 def list_licenses(db: Session, today: dt.date | None = None) -> list[dict]:
     today = today or today_vn()
-    top = max(lset.raw(db)["reminder_days"] or [0])
+    cfg = lset.raw(db)
+    top = max(cfg["reminder_days"] or [0])
+    muted = {str(x).upper() for x in cfg["muted_serials"]}
     out = []
     for r in db.scalars(select(FirewallLicense)):
         bad = False
@@ -123,6 +125,6 @@ def list_licenses(db: Session, today: dt.date | None = None) -> list[dict]:
                     "model": r.model, "license_key": r.license_key, "product": r.product, "license_type": r.license_type,
                     "start_date": r.start_date, "end_date": r.end_date, "perpetual": r.perpetual, "note": r.note,
                     "last_seen_at": r.last_seen_at.isoformat() if r.last_seen_at else None,
-                    "days_left": days, "status": status})
+                    "days_left": days, "status": status, "alert": (r.serial or "").upper() not in muted})
     out.sort(key=lambda x: (x["end_date"] is None, x["end_date"] or ""))
     return out

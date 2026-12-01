@@ -69,7 +69,7 @@ Phiên bản: **v2.2.0** · Thiết kế chi tiết: [`docs/architecture.md`](do
 | **Tài khoản VPN** | Ai có quyền SSL VPN / IPsec trên từng firewall, nhóm, trạng thái khóa; tài khoản đã bị xóa vẫn được giữ để rà soát |
 | **Thời hạn VPN** | Đọc rule trong Rule Group `VPN`. Hạn lấy từ Schedule OneTime, nếu không có thì từ tên rule · dashboard 7 trạng thái · lịch sử rule có chuỗi băm · CSV cần xử lý |
 | **Nhắc hạn qua email** | SMTP cấu hình trên giao diện · nhắc trước hạn (30/14/7/1 ngày) tới đại diện team + Infra · báo hằng tuần rule hết hạn mà vẫn bật |
-| **License firewall** | Tab *License*: license / subscription Sophos (Sophos Central) và WatchGuard (WatchGuard Cloud) kèm ngày hết hạn, số ngày còn lại · đồng bộ 12 giờ / lần, chỉ đọc · nhập tay cho thiết bị không có cloud · nhắc gia hạn (60/30/14/7/1 ngày, sau hạn nhắc hằng tuần tối đa 8 tuần) qua Email, Teams, Discord |
+| **License firewall** | Tab *License*: license / subscription Sophos (Sophos Central) và WatchGuard (WatchGuard Cloud) kèm ngày hết hạn, số ngày còn lại · đồng bộ 12 giờ / lần, chỉ đọc · nhập tay cho thiết bị không có cloud · nhắc gia hạn (60/30/14/7/1 ngày, sau hạn nhắc hằng tuần tối đa 8 tuần) qua Email, Teams, Discord · gom theo serial (mỗi thiết bị một nhóm, bung ra xem từng gói) · quản trị viên bật / tắt nhắc cho từng thiết bị |
 | **Rà soát ISO 27001** | Đợt rà soát hằng quý · đại diện team quyết định *Còn cần / Thu hồi / Cần điều chỉnh* · CSV bằng chứng cho auditor |
 
 ### Nền tảng
@@ -794,6 +794,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.8.0** (01/12/2026) | Tab *License* gom theo serial (hàng đầu nhóm: số gói, trạng thái, hạn gần nhất, bộ lọc *Nhắc*, phân trang theo nhóm) · quản trị viên bật / tắt nhắc gia hạn từng thiết bị hoặc hàng loạt (`PUT /api/licenses/alerts`, có audit); thiết bị tắt nhắc không nhận email / Teams / Discord, thiết bị mới mặc định được nhắc |
 | **2.7.1** (01/12/2026) | Sửa đồng bộ Sophos Central với credential cấp **organization / partner** (trước chỉ nhận cấp tenant, báo "Chỉ hỗ trợ credential cấp tenant"): tự liệt kê tenant rồi đọc license từng tenant |
 | **2.7.0** (01/12/2026) | **Quản lý license firewall**: tab *License* (Sophos Central, WatchGuard Cloud, nhập tay), đồng bộ định kỳ chỉ đọc, nhắc gia hạn qua Email / Teams / Discord · kênh chat dùng chung (Cài đặt › Email & thông báo) · outbox có cột kênh · thẻ License trên Tổng quan |
 | **2.6.3** | Bảng tài khoản trong email rà soát bỏ cột Tên hiển thị, Firewall (một dòng / tài khoản, như Excel) · **Cc team Security** tự động cho email rà soát (Cài đặt › VPN & rà soát) |

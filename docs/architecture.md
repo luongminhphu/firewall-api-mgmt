@@ -846,3 +846,10 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   - Rollback: pod bản cũ chưa biết cột `channel` sẽ đốt lượt thử của dòng chat nhưng không gửi nhầm đi đâu (`to_addrs` rỗng) (C-09).
   - Nhiều pod: mỗi pod gọi cloud mỗi 12 giờ (N pod gọi N lần); chỉ nhắc và gửi thì không trùng nhờ dedupe + khoá outbox.
 - **Deferred**: kiểm chứng API thật (host Sophos toàn cục A1, WatchGuard Subscriber A2, tên gói có đổi giữa hai kỳ gia hạn Q2); Teams render nhiều TextBlock; `valid_reply_url` của autoblock (C-03); ngày mẫu VPN cố định trong mock (C-16); nhắc đôi khi cùng serial vừa có dòng cloud vừa có dòng manual (C-06).
+
+- **2.8.0 (01/12/2026): nhóm theo serial và chọn thiết bị nhận cảnh báo** (D16–D19):
+  - `license.settings.muted_serials`: danh sách serial **tắt nhắc** (chữ hoa, không trùng, tối đa 2000). Thiết bị mới mặc định được nhắc để không bỏ sót im lặng; muốn chỉ nhắc một số thiết bị thì tắt các thiết bị còn lại (nút "Tắt nhắc tất cả" áp cho các nhóm đang lọc).
+  - `PUT /api/licenses/alerts` (chỉ quản trị viên) nhận `{"serials": [1–500 chuỗi 1–128 ký tự], "alert": bool}`, trả `{"muted_serials": [...]}`, ghi audit `license.alert`. Không kiểm tra người nhận. Route khai báo trước `/api/licenses/{lid}`.
+  - `GET /api/licenses` thêm `alert` cho mỗi dòng. `planner.plan_now` bỏ các dòng `alert=false` trước khi gọi `plan` (hàm thuần giữ nguyên), nên áp dụng cho cả email và chat.
+  - Giao diện: gom theo serial ở client (serial rỗng thì gom theo hãng + tên thiết bị), mặc định thu gọn, mở sẵn khi có lọc trạng thái / từ khoá, 20 nhóm mỗi trang, trạng thái nhóm ưu tiên `expiring` > `active` > `expired` > `perpetual`. Chip đếm đầu trang vẫn đếm theo gói.
+  - Contract: thêm route `PUT /api/licenses/alerts` và khoá `muted_serials` (đã ghi lại snapshot có chủ đích).
