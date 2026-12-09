@@ -43,7 +43,7 @@ def _load() -> dict:
             # Các group khác: app KHÔNG được đọc/sửa
             "SOC_BLOCKED_IPS": {"Description": "Nhom IP bi chan boi SOC", "IPFamily": "IPv4",
                                 "HostList": ["PARTNER_VPN_GW"]},
-            "SYNC TEST GROUP": {"Description": "Test dong bo", "IPFamily": "IPv4", "HostList": []},
+            "SYNC TEST GROUP": {"Description": "[SRB-SYNC] Test dong bo", "IPFamily": "IPv4", "HostList": []},
             "SOC_BLOCKED_IPV6": {"Description": "Nhom IPv6", "IPFamily": "IPv6", "HostList": []},
             "SOC_BLOCKED_IPS_HANOI": {"Description": "Chi nhanh Ha Noi", "IPFamily": "IPv4",
                                       "HostList": []},
@@ -129,6 +129,13 @@ def vpn_rule(name: str, action: str = "set", new_name: str = "", dst: str = "", 
     if schedule_end:
         sc = next(x for x in VPN["Schedule"] if x["Name"] == pol["Schedule"])
         sc["ScheduleDetails"]["EndDate"] = schedule_end
+    return {"ok": True}
+
+
+@app.post("/_group_desc")
+def group_desc(name: str, description: str = ""):
+    """Test: đổi Description của group (mô phỏng quản trị firewall gắn / gỡ nhãn trên WebAdmin)."""
+    STATE["groups"][name]["Description"] = description
     return {"ok": True}
 
 

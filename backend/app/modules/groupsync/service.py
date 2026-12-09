@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import logging
+import uuid
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
@@ -12,11 +13,13 @@ from ...core.audit import audit
 from ...core.db import SessionLocal
 from ...core.models import Firewall, GroupChange
 from ...integrations.sophos import SophosAuthError, SophosError
-from ...integrations.sophos.policy import BLOCK_GROUP
+from ...integrations.sophos.policy import BLOCK_GROUP, SYNC_TAG, has_sync_tag
 from ..firewalls.service import client_for
 from ..ipblock import changelog
 from ..ipblock.parse import classify
 from ..ipblock.router import _after_write, _whitelist
+from ..notify.outbox import enqueue
+from . import notify as gnotify
 from ..ipblock.service import (_block_fail, _block_locked, _host_value, cached_details, derive_host, fw_lock,
                                resolve_hosts)
 
@@ -69,7 +72,8 @@ def make_preview_work(group: str):
         try:
             with client_for(fw) as cli:
                 g = cli.get_group(group)
-                if g is not None and g.get("ip_family") == "IPv4" and group != BLOCK_GROUP:
+                if g is not None and g.get("ip_family") == "IPv4" and group != BLOCK_GROUP \
+                        and has_sync_tag(g.get("description")):  # C-06: thiếu nhãn thì không tra IPHost
                     # group nghiệp vụ hay có object đặt tên tay, không có cache → tra địa chỉ trên firewall (chỉ đọc)
                     det, unknown = resolve_hosts(cli, g["hosts"], {})
         except (SophosError, SophosAuthError) as exc:
@@ -80,6 +84,8 @@ def make_preview_work(group: str):
             return {**base, "status": "no_group", "ips": [], "skipped": []}
         if g.get("ip_family") != "IPv4":
             return {**base, "status": "bad_family", "ips": [], "skipped": []}
+        if group != BLOCK_GROUP and not has_sync_tag(g.get("description")):
+            return {**base, "status": "not_tagged", "ips": [], "skipped": []}
         if group == BLOCK_GROUP:
             det, unknown = resolve_hosts(None, g["hosts"], cached_details(db, fw.id))
         wl = _whitelist(db)
@@ -158,6 +164,11 @@ def make_apply_work(plan: dict, group: str, preview_id: str, who: dict, client_i
                 msg = f"Group '{group}' không tồn tại hoặc không phải IPv4 trên {fw.name}"
                 return {**_block_fail(db, fw, [{"value": v} for v in planned[:MAX_APPLY]], msg, "", **fail),
                         "linked": 0, "remaining": 0}
+            if group != BLOCK_GROUP and not has_sync_tag(g.get("description")):  # báo sớm; _block_locked vẫn là chốt
+                msg = (f"Group '{group}' trên {fw.name} chưa gắn nhãn {SYNC_TAG} — "
+                       "quản trị firewall cần thêm nhãn vào đầu Description")
+                return {**_block_fail(db, fw, [{"value": v} for v in planned[:MAX_APPLY]], msg, "", **fail),
+                        "linked": 0, "remaining": 0}
             # snapshot cũ phải đọc TRƯỚC detect_drift (hàm này ghi đè snapshot bằng trạng thái hiện tại)
             gone = {v for n, v in _snapshot_values(db, fw.id, group).items() if n not in set(g["hosts"]) and v}
             det, _ = resolve_hosts(None, g["hosts"], cached_details(db, fw.id) if group == BLOCK_GROUP else {})
@@ -202,5 +213,14 @@ def apply_on_done(group: str, preview_id: str, creator: str, who: dict, client_i
             db.commit()
         if group == BLOCK_GROUP:
             _after_write(changed)
+        else:
+            try:  # sau commit audit; event_id riêng mỗi lượt on_done (job_id chưa có trong on_done)
+                with SessionLocal() as db:
+                    enqueue(db, gnotify.apply_msgs(
+                        db, group=group, preview_id=preview_id, creator=creator, actor=who["user"],
+                        per_fw={fw: v["linked"] for fw, v in per.items()}, n_err=len(results) - n_ok,
+                        event_id=uuid.uuid4().hex))
+            except Exception:  # noqa: BLE001
+                log.exception("Không đưa được thông báo áp dụng đồng bộ vào outbox")
         return {"cache_refresh": changed}
     return on_done

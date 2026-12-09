@@ -16,7 +16,7 @@ from ...core.audit import audit
 from ...core.models import Firewall, GroupCache
 from ..firewalls.service import client_for, mark_status, test_firewall  # noqa: F401
 from .parse import classify, host_object_name, legacy_object_name
-from ...integrations.sophos.policy import BLOCK_GROUP, BLOCK_GROUP_FAMILY, GroupPolicyError, is_sync_group
+from ...integrations.sophos.policy import BLOCK_GROUP, BLOCK_GROUP_FAMILY, SYNC_TAG, GroupPolicyError, has_sync_tag, is_sync_group
 from ...integrations.sophos import SophosAuthError, SophosClient, SophosError, build_iphostgroup_xml, pretty_xml
 
 
@@ -190,6 +190,11 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
             db, fw, entries,
             f"Group '{group}' là IPHostGroup {group_family} — không thể thêm IP Host IPv4. "
             "Hãy chọn/tạo group IPv4 khác.", "", **fail)
+    if group != BLOCK_GROUP and not has_sync_tag(existing_group.get("description")):
+        return _block_fail(
+            db, fw, entries,
+            f"Group '{group}' trên {fw.name} chưa gắn nhãn {SYNC_TAG} — quản trị firewall cần thêm nhãn vào đầu Description",
+            "", **fail)
     group_desc = existing_group.get("description") or ""
     group_hosts = list(existing_group["hosts"])
 
@@ -329,6 +334,15 @@ def _link_to_group(db: Session, fw: Firewall, cli: SophosClient, rows: list[dict
     """Ghi lại HostList (một lệnh) + nhật ký thay đổi + snapshot. Lỗi → đánh dấu các dòng liên quan."""
     merged = group_hosts + [h for h in to_link if h not in group_hosts]
     try:
+        if group != BLOCK_GROUP:  # C-01: đọc lại ngay trước Set, đổi Description / HostList thì không ghi đè
+            cur = cli.get_group(group)
+            if cur is None or cur["description"] != group_desc or set(cur["hosts"]) != set(group_hosts):  # HostList là tập hợp
+                msg = ("Group vừa bị sửa trên firewall trong lúc ghi — không gắn vào group (IP Host đã tạo, "
+                       "lần áp dụng sau dùng lại), hãy xem trước lại")
+                for r in rows:
+                    if r["object"] in to_link:
+                        r.update(result="error", message=msg)
+                return {"changed": False, "code": "", "message": msg}
         gres = cli.set_group_hosts(group, merged, group_desc, group_family)
     except (SophosError, SophosAuthError, ValueError) as exc:
         for r in rows:

@@ -10,7 +10,8 @@ import { $, $$, esc } from "../util.js";
 let preview = null; // job xem trước gần nhất (server giữ plan; client chỉ gửi preview_id)
 const STATUS = {
   ok: ["chip--ok", "Đã đọc"], no_group: ["chip--warn", "Chưa có group"],
-  bad_family: ["chip--warn", "Không phải IPv4"], error: ["chip--err", "Lỗi"],
+  bad_family: ["chip--warn", "Không phải IPv4"],
+  not_tagged: ["chip--warn", "Chưa gắn nhãn [SRB-SYNC]"], error: ["chip--err", "Lỗi"],
 };
 const selectedIds = () => $$("#gs-fws input:checked").map((i) => Number(i.value));
 const missingTotal = (r) => (r.results || []).reduce((n, f) => n + (f.missing?.length || 0), 0);

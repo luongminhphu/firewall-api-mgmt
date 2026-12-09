@@ -24,6 +24,19 @@ log = logging.getLogger("policy")
 BLOCK_GROUP: Final[str] = "SCANPORT GROUP"
 BLOCK_GROUP_FAMILY: Final[str] = "IPv4"
 
+# Group bổ sung chỉ được đọc làm nguồn / ghi khi quản trị firewall đã gắn nhãn này Ở ĐẦU Description trên firewall.
+# App không bao giờ tự thêm nhãn. Kiểm soát thật = Description đọc live từ firewall (preview / apply / `_block_locked`);
+# kiểm tra trong `check_request` và `set_group_hosts` chỉ bẫy lỗi lập trình (payload do chính app dựng).
+SYNC_TAG: Final[str] = "[SRB-SYNC]"
+
+
+def has_sync_tag(desc) -> bool:
+    return isinstance(desc, str) and desc.startswith(SYNC_TAG)
+
+
+def needs_tag(name: str | None) -> bool:
+    return name != BLOCK_GROUP
+
 # Rule Group được phép ĐỌC cho module VPN (B2). Cấu hình VPN_RULE_GROUPS chỉ được chọn trong danh sách này;
 # muốn thêm group phải sửa mã, review, build lại image (cùng nguyên tắc với BLOCK_GROUP).
 VPN_RULE_GROUPS_ALLOWED: Final[tuple[str, ...]] = ("VPN",)
@@ -204,6 +217,9 @@ def check_request(inner_xml: str) -> list[tuple[str, str, str | None]]:
                        if ent.tag == "IPHostGroup" and _custom_state()[1]
                        else "group không nằm trong danh sách được phép ghi")
                 _deny(op, ent.tag, name, why)
+            if op == "update" and ent.tag == "IPHostGroup" and needs_tag(name) \
+                    and not has_sync_tag(ent.findtext("Description")):
+                _deny(op, ent.tag, name, f"group bổ sung thiếu nhãn {SYNC_TAG} trong Description")
             allowed.append((op, ent.tag, name))
     return allowed
 

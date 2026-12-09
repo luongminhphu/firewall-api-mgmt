@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..client import OpResult, SophosError
-from ..policy import BLOCK_GROUP, GroupPolicyError, is_sync_group
+from ..policy import BLOCK_GROUP, SYNC_TAG, GroupPolicyError, has_sync_tag, is_sync_group, needs_tag
 from ..xmlutil import _as_list, _esc, build_iphostgroup_xml
 
 
@@ -60,6 +60,8 @@ class IPHostGroupMixin:
         """
         if not is_sync_group(name):  # phòng thủ nhiều lớp — không phụ thuộc lớp API
             raise GroupPolicyError(f"Group '{(name or '')[:80]}' không nằm trong danh sách được phép ghi")
+        if needs_tag(name) and not has_sync_tag(description):
+            raise GroupPolicyError(f"Group '{name[:80]}' thiếu nhãn {SYNC_TAG} trong Description")
         body = build_iphostgroup_xml(name, hosts, description, ip_family)
         data = self._post(f'<Set operation="update">{body}</Set>')
         return self._entity_status(data, "IPHostGroup")
