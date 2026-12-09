@@ -69,6 +69,9 @@ def make_preview_work(group: str):
         try:
             with client_for(fw) as cli:
                 g = cli.get_group(group)
+                if g is not None and g.get("ip_family") == "IPv4" and group != BLOCK_GROUP:
+                    # group nghiệp vụ hay có object đặt tên tay, không có cache → tra địa chỉ trên firewall (chỉ đọc)
+                    det, unknown = resolve_hosts(cli, g["hosts"], {})
         except (SophosError, SophosAuthError) as exc:
             return {**base, "status": "error", "error": str(exc)[:300], "ips": [], "skipped": []}
         except Exception as exc:  # noqa: BLE001 — timeout / lỗi mạng: báo riêng firewall này
@@ -77,7 +80,8 @@ def make_preview_work(group: str):
             return {**base, "status": "no_group", "ips": [], "skipped": []}
         if g.get("ip_family") != "IPv4":
             return {**base, "status": "bad_family", "ips": [], "skipped": []}
-        det, unknown = resolve_hosts(None, g["hosts"], cached_details(db, fw.id) if group == BLOCK_GROUP else {})
+        if group == BLOCK_GROUP:
+            det, unknown = resolve_hosts(None, g["hosts"], cached_details(db, fw.id))
         wl = _whitelist(db)
         ips: set[str] = set()
         skipped = [{"value": n, "reason": "không xác định được địa chỉ"} for n in unknown]
@@ -93,7 +97,7 @@ def make_preview_work(group: str):
                 skipped.append({"value": v, "reason": info["reason"] or (f"whitelist: {info['whitelist']}"
                                                                        if info["whitelist"] else "bị loại trừ")})
         return {**base, "ok": True, "status": "ok", "members": len(g["hosts"]), "ips": sorted(ips), "hosts": list(g["hosts"]),
-                "skipped": skipped}
+                "skipped": skipped, "description": g.get("description", "")}
     return work
 
 

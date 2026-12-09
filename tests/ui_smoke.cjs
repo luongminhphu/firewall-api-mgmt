@@ -232,6 +232,17 @@ const confirmOk = async (page) => {
     chk("Đồng bộ group: tab hiện với admin, có chọn group + nút Xem trước, Áp dụng đang tắt",
       await visible(page, "#tab-groupsync") && await visible(page, "#gs-preview") && await page.isDisabled("#gs-apply")
       && (await page.textContent("#gs-group")).includes("SCANPORT GROUP"));
+    chk("Đồng bộ group: admin thấy card danh sách + ô nhập, SCANPORT GROUP cố định",
+      await visible(page, "#gs-new") && await visible(page, "#gs-add") && (await page.textContent("#gs-list")).includes("cố định"));
+    await page.fill("#gs-new", "SYNC TEST GROUP");
+    await page.click("#gs-add");
+    await confirmOk(page);
+    await page.waitForFunction(() => document.querySelector("#gs-group").textContent.includes("SYNC TEST GROUP"));
+    chk("Đồng bộ group: thêm SYNC TEST GROUP qua UI, dropdown có tên này", true);
+    await page.click('#gs-list [data-del="SYNC TEST GROUP"]');
+    await confirmOk(page);
+    await page.waitForFunction(() => !document.querySelector("#gs-group").textContent.includes("SYNC TEST GROUP"));
+    chk("Đồng bộ group: xoá lại, dropdown không còn", true);
 
     // License: tab, bảng hoặc trạng thái rỗng, form cài đặt License + Kênh thông báo
     await tab(page, "licenses");

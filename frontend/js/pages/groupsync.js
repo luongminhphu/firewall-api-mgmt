@@ -15,16 +15,58 @@ const STATUS = {
 const selectedIds = () => $$("#gs-fws input:checked").map((i) => Number(i.value));
 const missingTotal = (r) => (r.results || []).reduce((n, f) => n + (f.missing?.length || 0), 0);
 
+const WARN = "Chỉ thêm IP Host Group IPv4 dùng trong rule CHẶN. Group dùng cho rule cho phép (Allow / NAT) sẽ bị mở thêm truy cập khi đồng bộ. Mọi thay đổi được ghi audit.";
+let cfg = null; // {groups, default, fixed, custom} từ server
+
+function renderGroups() {
+  const sel = $("#gs-group"), cur = sel.value;
+  sel.innerHTML = cfg.groups.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+  sel.value = cfg.groups.includes(cur) ? cur : cfg.default;
+  $("#gs-list").innerHTML = cfg.fixed.map((g) => `<span class="chip chip--ok"><span class="mono">${esc(g)}</span> · cố định</span>`).join(" ")
+    + " " + cfg.custom.map((g) => `<span class="chip"><span class="mono">${esc(g)}</span>
+      <button type="button" class="btn btn--ghost btn--sm" data-del="${esc(g)}" aria-label="Xoá group ${esc(g)}">Xoá</button></span>`).join(" ");
+}
+
+async function saveGroups(custom, msg) {
+  try {
+    cfg = await api("/api/group-sync/groups", { method: "PUT", body: { groups: custom } });
+    renderGroups();
+    toast(msg, "ok");
+    return true;
+  } catch (ex) {
+    toast(ex.message, "err");
+    return false;
+  }
+}
+
+$("#gs-add").addEventListener("click", async () => {
+  const name = $("#gs-new").value.trim();
+  if (!name) return toast("Nhập tên group", "err");
+  if (name.length > 50 || /[,\u0000-\u001f]/.test(name)) return toast("Tên group tối đa 50 ký tự, không chứa dấu phẩy", "err");
+  if (!await confirmAction({
+    title: "Thêm group đồng bộ",
+    html: `<p>Thêm <span class="mono">${esc(name)}</span> vào danh sách đồng bộ?</p><div class="alert alert--warn">${esc(WARN)}</div>`,
+    ok: "Thêm group", danger: false,
+  })) return;
+  if (await saveGroups([...cfg.custom, name], `Đã thêm group ${name}`)) $("#gs-new").value = "";
+});
+
+$("#gs-list").addEventListener("click", async (e) => {
+  const name = e.target.closest("[data-del]")?.dataset.del;
+  if (!name || !await confirmAction({
+    title: "Xoá group khỏi danh sách đồng bộ",
+    html: `<p>Ngừng đồng bộ <span class="mono">${esc(name)}</span>? Group trên firewall không bị xoá.</p>`,
+    ok: "Xoá khỏi danh sách",
+  })) return;
+  await saveGroups(cfg.custom.filter((g) => g !== name), `Đã xoá group ${name}`);
+});
+
 export async function loadGroupSync() {
-  const sel = $("#gs-group");
-  if (!sel.options.length) {
-    try {
-      const r = await api("/api/group-sync/groups");
-      sel.innerHTML = r.groups.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
-      sel.value = r.default;
-    } catch (ex) {
-      $("#gs-result").innerHTML = errorBox(ex);
-    }
+  try {
+    cfg = await api("/api/group-sync/groups");
+    renderGroups();
+  } catch (ex) {
+    $("#gs-result").innerHTML = errorBox(ex);
   }
   const keep = new Set(selectedIds().map(String));
   const first = !$("#gs-fws input");
@@ -50,7 +92,8 @@ function renderPreview(r) {
         ${skip ? `<p class="tiny">Bỏ qua${f.skipped_total > f.skipped.length ? ` (hiện ${f.skipped.length}/${f.skipped_total})` : ""}</p><ul>${skip}</ul>` : ""}
       </details>`;
     // Số đếm đứng trước, chi tiết ở dòng riêng: màn hẹp vẫn thấy cột quan trọng
-    return `<tr><td>${esc(f.firewall)}</td><td><span class="chip ${cls}">${label}</span></td>
+    const desc = f.description ? `<div class="muted tiny">${esc(f.description)}</div>` : "";
+    return `<tr><td>${esc(f.firewall)}${desc}</td><td><span class="chip ${cls}">${label}</span></td>
       <td class="mono">${f.missing?.length ?? 0}</td><td class="mono">${f.held?.length ?? 0}</td>
       <td class="mono">${f.skipped_total ?? 0}</td><td class="mono">${f.members ?? "—"}</td></tr>${det ? `<tr><td colspan="6">${det}</td></tr>` : ""}`;
   }).join("");

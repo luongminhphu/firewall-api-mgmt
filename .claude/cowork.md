@@ -170,7 +170,7 @@ Luôn chạy `policy_guard_test.py` và `contract_test.py` khi chạm backend. C
 - **Việc nền**: `core/jobs.py` (`pg_advisory_lock`, nhiều pod), `modules/notify/outbox.py`.
 
 ## Điểm nóng cho Fable (soi thêm, ngoài danh sách chung)
-- Có đường nào gửi lệnh XML **ghi** lên firewall mà không qua `policy.py`, hoặc nới allowlist (ngoài tạo IP Host, ghi `SCANPORT GROUP`, xoá IP Host do app tạo, `Get` VPN)? Tên group có còn gắn cứng?
+- Có đường nào gửi lệnh XML **ghi** lên firewall mà không qua `policy.py`, hoặc nới allowlist (ngoài tạo IP Host, ghi `SCANPORT GROUP` + group đồng bộ do admin nhập, xoá IP Host do app tạo, `Get` VPN)? `SCANPORT GROUP` có còn gắn cứng, group đồng bộ có fail-closed và chỉ thêm, có lọt sang chặn nhanh / bỏ chặn?
 - Module VPN có còn **chỉ đọc** tuyệt đối (không sửa rule / user trên firewall)?
 - Safe-list / IP private / IP nội bộ có thể lọt vào lệnh chặn không? IP làm mờ, CIDR, IPv6, số lượng > 500 xử lý ra sao?
 - Tự động chặn: lệnh từ người **không** được ủy quyền đích danh, sai tenant, tin đã sửa, lệnh quá cũ, ngoài lịch, IP whitelist, vượt 20 IP/giờ, công tắc đang tắt, có bị chặn sai không? Đọc lại Graph có xử lý trùng một tin hai lần không?

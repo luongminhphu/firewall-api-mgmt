@@ -1,128 +1,85 @@
-# Challenges: Đồng bộ IP Host Group (v2.9.0)
+# Challenges: Group đồng bộ do admin nhập trên GUI (v2.10.0)
 
-## C-01 [Major] Hợp "chỉ thêm" làm sống lại IP đã bỏ chặn có chủ đích
+## C-01 [Major] Không có kiểm soát phía firewall: group dùng cho rule ALLOW có thể bị ghi
 - Nguồn: Gate 1 (F1)
-- Quyết định của Opus: Accepted → T-02.
-  - Khi preview và cả khi apply: nếu `GroupChange` mới nhất của (fw đích, group, value) là `remove` / `drift_remove`, đưa vào "bỏ qua: đã bỏ chặn trên firewall này bởi <actor> lúc <giờ>".
-  - Có test.
+- Quyết định của Opus: Rejected phần bắt buộc tag Description.
+  - Lý do: người dùng yêu cầu rõ để admin nhập trên GUI và nới quy tắc; bắt quản trị firewall gắn tag trên từng firewall đi ngược ý đó.
+  - Giảm thiểu:
+    - Cảnh báo trên GUI và bắt xác nhận khi thêm.
+    - Preview hiện Description của group trên từng firewall.
+    - Audit danh sách trước và sau.
+    - Ghi rõ rủi ro chấp nhận trong CLAUDE.md và docs.
+  - Đề xuất tag `[SRB-SYNC]` cho người dùng làm tùy chọn sau.
 
-## C-02 [Major] Apply theo plan cũ không kiểm lại nguồn
+## C-02 [Major] Bộ nạp trong policy phải tự kiểm tra lại JSON
 - Nguồn: Gate 1 (F2)
-- Quyết định của Opus: Accepted → T-02.
-  - Từ chối apply (409, "chạy lại xem trước") nếu có `GroupChange` `remove` / `drift_remove` cho group đó trên bất kỳ firewall nào của plan sau `created_at` của job preview.
-  - Kèm theo kiểm tra C-01 lúc apply.
+- Quyết định của Opus: Accepted → T-01.
+  - Một hàm `validate_group_name` dùng chung cho PUT và lúc nạp.
+  - Lúc nạp: phải là list các str hợp lệ, tối đa 20 phần tử, đóng băng thành `frozenset`; sai kiểu thì fail-closed.
+  - Test ghi AppSetting dạng chuỗi, dict, và phần tử sai.
 
-## C-03 [Major] D1 mở rộng policy là thừa khi chưa có tên group thứ hai
+## C-03 [Major] GroupChange của group mới lọt vào báo cáo và email drift
 - Nguồn: Gate 1 (F3)
-- Quyết định của Opus: Rejected một phần.
-  - Lý do: người dùng yêu cầu rõ "mở rộng cho phép chọn thêm group khác" và đã chọn "danh sách gắn cứng" (chủ sản phẩm duyệt). Giữ D1 nhưng tối thiểu: tuple + `is_sync_group()` + predicate ALLOWLIST + kiểm tra trong `set_group_hosts` + tham số `group` cho `_block_locked` / `_link_to_group`.
-  - Accepted các phần còn lại:
-    - assert kiểu tuple lúc import;
-    - test tên là chuỗi con hoặc rỗng;
-    - so khớp chính xác, không strip;
-    - chú thích "chỉ group dùng trong rule CHẶN" (Q2).
-  - Giới hạn group thứ hai (không gỡ được qua app, không có cache / quét drift định kỳ) ghi vào docs.
+- Quyết định của Opus: Accepted → T-01.
+  - Thêm điều kiện `group_name == BLOCK_GROUP` vào `reports/data.py` (adds + removes) và `notify/drift.py`.
+  - Test báo cáo.
+  - Lịch sử của group mới chưa xem được trên GUI: ghi vào giới hạn đã biết.
 
-## C-04 [Major] Đường đọc group theo tên không được policy bảo vệ
+## C-04 [Minor] Fail-closed: cache lỗi, lock nạp, thông điệp riêng
 - Nguồn: Gate 1 (F4)
-- Quyết định của Opus: Accepted → T-02.
-  - Preview / apply kiểm tra tên bằng `is_sync_group`; sai thì 403 kèm audit `policy_violation`.
-  - Có test.
+- Quyết định của Opus: Accepted.
+  - `threading.Lock` quanh việc nạp.
+  - Cache cả kết quả lỗi (TTL 10 giây); KHÔNG dùng lại giá trị tốt cũ khi lỗi.
+  - Thông điệp deny riêng khi không đọc được danh sách.
+  - `BLOCK_GROUP` → True trước khi chạm DB, có test khoá.
+  - Import lazy.
 
-## C-05 [Major] Báo cáo PDF/Excel tính IP đồng bộ là lượt chặn mới
-- Nguồn: Gate 1 (F5)
-- Quyết định của Opus: Accepted → T-02.
-  - Source `group-sync`, nhãn "Đồng bộ group".
-  - Báo cáo loại `source == group-sync` khỏi thống kê lượt chặn mới.
-  - Có test.
+## C-05 [Minor] Kiểm tra tên bằng whitelist ký tự, chặn bí danh của BLOCK_GROUP
+- Nguồn: Gate 1 (F5, Q1)
+- Quyết định của Opus: Accepted.
+  - Chuẩn hoá NFC.
+  - Regex whitelist: chữ / số Unicode (`\w`), khoảng trắng đơn, `_ - . ( ) /`; 1–50 ký tự; không khoảng trắng đầu / cuối.
+  - Từ chối tên có `casefold()` trùng `BLOCK_GROUP` hoặc trùng nhau trong danh sách.
+  - Test `policy_guard`: "scanport group" bị chặn kể cả khi đã nằm trong DB.
 
-## C-06 [Minor] `fw_lock` không tái nhập
+## C-06 [Minor] Test fail-closed có thể pass giả
 - Nguồn: Gate 1 (F6)
-- Quyết định của Opus: Accepted. Apply gọi `block_on_firewall(..., group=)` (tự lấy lock), không bọc thêm.
-
-## C-07 [Minor] Reason theo nguồn mâu thuẫn với một lần ghi
-- Nguồn: Gate 1 (F7)
-- Quyết định của Opus: Accepted. Reason chung "Đồng bộ group (xem trước <8 ký tự id>)"; nguồn theo IP nằm trong job và audit `group_sync`.
-
-## C-08 [Minor] Bẫy của `jobs` cho preview
-- Nguồn: Gate 1 (F8)
 - Quyết định của Opus: Accepted.
-  - Preview dùng `resolve_hosts(None, …)`; tên không xác định thì vào "bỏ qua".
-  - `on_done` đặt `plan_ok=True`; apply từ chối nếu thiếu.
-  - Cắt danh sách hiển thị.
+  - Ca "được phép, lệnh tới mock" chạy cùng tiến trình và cùng DB, đặt trước các ca chặn.
+  - Ca DB lỗi: vá `SessionLocal` ném lỗi sau một lần cho phép thành công.
 
-## C-09 [Minor] Chọn firewall và người áp dụng
-- Nguồn: Gate 1 (F9)
-- Quyết định của Opus: Accepted.
-  - `firewall_ids` của apply phải là tập con các đích của preview.
-  - Chỉ firewall `enabled`.
-  - Audit `group_sync` ghi cả người preview và người apply.
+## C-07 [Q2/A2/A3] Ghi đè HostList khi WebAdmin sửa cùng lúc; PUT ghi đè nhau; TTL giữa các pod
+- Nguồn: Gate 1 (Q2, A2, A3)
+- Quyết định của Opus: Deferred, ghi vào giới hạn đã biết ở §33. Audit ghi danh sách trước và sau.
 
-## C-10 [Minor] Hạ tầng test và trùng tên
-- Nguồn: Gate 1 (F10)
-- Quyết định của Opus: Accepted.
-  - Test tự dựng mock thứ 2 bằng subprocess (theo `many_ip_job_test.py`).
-  - Source `group-sync`.
+## C-08 [Q3] Email khi đổi danh sách
+- Nguồn: Gate 1 (Q3)
+- Quyết định của Opus: Deferred. Có audit; sẽ đề xuất với người dùng.
 
-## C-11 [Minor] A1: `derive_host` tin tên object
-- Nguồn: Gate 1 (A1)
-- Quyết định của Opus: Deferred.
-  - Hành vi sẵn có của toàn app (chặn / quét cache), không mới ở tính năng này.
-  - Đã ghi rủi ro vào docs.
+## C-09 [Minor] PUT chưa chặn số phần tử trước vòng O(n²)
+- Nguồn: Gate 2 (F1)
+- Quyết định của Opus: Accepted, Opus tự sửa: chặn sớm theo `len`.
 
-## C-12 [Major] Gỡ trên WebAdmin chưa ghi drift thì vẫn bị thêm lại
-- Nguồn: Gate 2 (F1), đã tái hiện.
-- Quyết định của Opus: Accepted → T-05.
-  - Preview: các tên có trong snapshot nhưng không có trong hosts live của firewall đích được đưa vào `held` ("đã gỡ ngoài app, chưa ghi nhận").
-  - Apply: trong `fw_lock`, chạy detect_drift trước, sau đó mới tính lịch sử bỏ chặn rồi gọi `_block_locked`. Cách này đóng luôn C-14.
-  - So khớp theo `value` hoặc theo `object_name`.
-
-## C-13 [Major] Test thiếu tiêu chí hoàn thành
+## C-10 [Minor] Nhiều pod: cache âm gây 403 và ghi `policy_violation` giả
 - Nguồn: Gate 2 (F2)
-- Quyết định của Opus: Accepted → T-05.
-  - Bổ sung các ca: whitelist được thêm sau preview, classify lúc apply, quá hạn 15 phút, thiếu `plan_ok`, vai trò Rà soát.
-  - Opus chạy thêm trên PostgreSQL.
+- Quyết định của Opus: Accepted. Router dùng `_allowed()`: khi trượt, invalidate rồi kiểm tra lại một lần.
 
-## C-14 [Minor] Kiểm tra C-02 / held nằm ngoài fw_lock
+## C-11 [Minor] Tên nhìn giống BLOCK_GROUP (homoglyph)
 - Nguồn: Gate 2 (F3)
-- Quyết định của Opus: Accepted, xử lý chung với C-12. Phần lệch đồng hồ giữa các pod: Deferred, vì cửa sổ vài giây và đã có C-12 bên trong lock.
+- Quyết định của Opus: Accepted một phần.
+  - So bí danh bằng NFKC + casefold.
+  - Ký tự Cyrillic nhìn giống chữ Latin: Deferred, ghi vào docs.
 
-## C-15 [Minor] `todo` rỗng vẫn gọi firewall và đánh dấu lỗi
+## C-12 [Minor] Group bổ sung lỗi làm firewall hiện "error"
 - Nguồn: Gate 2 (F4)
-- Quyết định của Opus: Accepted → T-05. Không gọi firewall, trả "không còn gì để thêm".
+- Quyết định của Opus: Accepted. Chỉ `mark_status` khi group là BLOCK_GROUP.
 
-## C-16 [Minor] Tổng kết added sai khi object đã có sẵn
+## C-13 [Minor] Test pass giả
 - Nguồn: Gate 2 (F5)
-- Quyết định của Opus: Accepted → T-05.
-  - Số đã link lấy từ `group_result.changed` hoặc số object đã link.
-  - Cache refresh dựa trên đó.
-  - Audit `group_sync` ghi `result=error` khi mọi firewall lỗi.
+- Quyết định của Opus: Accepted, thêm nhánh `else`. Ca TTL tự hết hạn: Deferred.
 
-## C-17 [Minor] Báo cáo: phần gỡ / đang chặn lệch nhẹ
-- Nguồn: Gate 2 (F6)
-- Quyết định của Opus: Deferred, chỉ ghi giới hạn vào docs (T-04).
-
-## C-18 [Q1] IP đã bỏ chặn ở firewall nguồn khác vẫn lan sang firewall mới
+## C-14 [Q1] Object đặt tên tay trong group bổ sung bị bỏ qua
 - Nguồn: Gate 2 (Q1)
-- Quyết định của Opus: Accepted, hướng bảo thủ → T-05.
-  - Nếu thay đổi mới nhất của IP trên BẤT KỲ firewall tham gia nào là remove / drift_remove thì held trên mọi đích, ghi rõ firewall và thời điểm.
-
-## C-19 [Minor] Nhánh todo rỗng không commit → drift ghi trùng
-- Nguồn: Gate 2 vòng 2 (F1)
-- Quyết định của Opus: Accepted. Opus tự sửa bằng `db.commit()` trước return.
-
-## C-20 [Minor] Bản ghi remove thắng trạng thái live → held vĩnh viễn
-- Nguồn: Gate 2 vòng 2 (F2)
-- Quyết định của Opus: Accepted. Preview truyền `live=have` vào `latest_unblocks`: bỏ qua bản ghi bỏ chặn của firewall đang có IP đó.
-
-## C-21 [Minor] gone lúc apply chỉ xét firewall đang ghi; nhãn sai khi preview chen lệnh chặn (Q1)
-- Nguồn: Gate 2 vòng 2 (F3, Q1)
-- Quyết định của Opus: Deferred. Đã ghi vào giới hạn đã biết ở §32.
-
-## C-22 [Minor] _block_fail nhận toàn bộ planned
-- Nguồn: Gate 2 vòng 2 (F4)
-- Quyết định của Opus: Accepted. Cắt `[:MAX_APPLY]`.
-
-## C-23 [Minor] Docs §32 lệch hành vi
-- Nguồn: Gate 2 vòng 2 (F5)
-- Quyết định của Opus: Accepted. Đã sửa.
+- Quyết định của Opus: Accepted.
+  - Preview của group khác SCANPORT gọi `resolve_hosts(cli, …)` (Get IPHost, chỉ đọc).
+  - Có test với object "WebSrv-Attacker".

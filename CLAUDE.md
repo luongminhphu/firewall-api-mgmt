@@ -34,8 +34,9 @@ Chạy cục bộ với mock: README mục 9.
 
 ## Quy tắc bắt buộc
 
-1. **Mọi lệnh ghi lên firewall đi qua `policy.py`.** Chỉ được tạo IP Host, ghi `SCANPORT GROUP` (tên gắn cứng), xoá IP Host do app tạo,
-   và `Get` dữ liệu VPN. Mở rộng allowlist phải có lý do được chủ sản phẩm duyệt và test trong `policy_guard_test.py`.
+1. **Mọi lệnh ghi lên firewall đi qua `policy.py`.** Chỉ được tạo IP Host, ghi `SCANPORT GROUP` (tên gắn cứng) và các group đồng bộ
+   do quản trị viên nhập trên GUI (chỉ thêm thành viên, kiểm tra tên, fail-closed khi không đọc được DB; chủ sản phẩm nới quy tắc 09/12/2026),
+   xoá IP Host do app tạo, và `Get` dữ liệu VPN. Chặn nhanh / tự động chặn / bỏ chặn vẫn chỉ `SCANPORT GROUP`. Mở rộng allowlist phải có lý do được chủ sản phẩm duyệt và test trong `policy_guard_test.py`.
 2. **VPN chỉ đọc**: app không bao giờ sửa rule hay user trên firewall.
 3. **Không tự khoá**: safe-list / IP private / IP nội bộ không bao giờ bị chặn; chỉ chặn `/32`; luôn còn ít nhất một quản trị viên.
 4. **Tự động chặn giữ đủ 4 lớp kiểm soát** (whitelist, lịch, ngưỡng IP/giờ, công tắc khẩn cấp); chỉ nhận lệnh từ người được ủy quyền

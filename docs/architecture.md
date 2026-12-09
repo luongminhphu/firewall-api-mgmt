@@ -857,7 +857,7 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 ## 32. Đồng bộ IP Host Group giữa các firewall (v2.9.0, 09/12/2026)
 
 - **Mục tiêu**: một group chặn (mặc định `SCANPORT GROUP`) có cùng danh sách IP trên mọi firewall. Kiểu đồng bộ là **hợp, chỉ thêm**: IP có trên bất kỳ firewall nào được thêm vào firewall còn thiếu. App **không bao giờ xoá** thành viên và không tạo group.
-- **Danh sách group gắn cứng** (`policy.SYNC_GROUPS_ALLOWED`, mặc định `(BLOCK_GROUP,)`):
+- **Danh sách group gắn cứng** (`policy.SYNC_GROUPS_ALLOWED`, mặc định `(BLOCK_GROUP,)`; từ 2.10.0 thay bằng danh sách quản trị viên nhập, xem §33):
   - Chủ sản phẩm duyệt mở rộng allowlist ngày 09/12/2026. ALLOWLIST `("update","IPHostGroup")` dùng `is_sync_group()`: so khớp chính xác, đọc biến module lúc gọi, có assert kiểu tuple chống lỗi gõ `("X")`.
   - Kiểm tra ở bốn lớp: router (403 + audit `policy_violation`), `_block_locked`, `set_group_hosts`, `check_request`.
   - Chỉ đưa vào group dùng trong rule **CHẶN**, vì giá trị được lọc bằng `classify`.
@@ -880,3 +880,35 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   - Lúc áp dụng, kiểm tra snapshot (gỡ trên WebAdmin chưa ghi drift) chỉ xét firewall đang ghi; firewall khác dựa vào drift đã ghi và kiểm tra 409. Preview chạy đúng lúc đang chặn có thể gắn nhãn "đã gỡ ngoài app" sai cho IP vừa thêm — xem trước lại là hết.
   - Kiểm tra "bỏ chặn sau xem trước" so đồng hồ giữa các pod. Lớp kiểm tra trong `fw_lock` là lớp bảo vệ chính.
 - **Test**: `tests/group_sync_test.py` (3 mock, chạy SQLite + PostgreSQL); `policy_guard_test.py` có thêm ca tên group lạ, chuỗi con, rỗng, khác hoa thường, và vá danh sách.
+
+## 33. Group đồng bộ do quản trị viên nhập (v2.10.0, 09/12/2026)
+
+- **Quyết định**: chủ sản phẩm nới quy tắc gắn cứng (09/12/2026): "Việc thêm group cho Admin nhập trên GUI". `SCANPORT GROUP` vẫn gắn cứng. Chặn nhanh, tự động chặn và bỏ chặn chỉ thao tác `SCANPORT GROUP` (`enforce_group` không đổi). Group bổ sung chỉ dùng cho đồng bộ, ngữ nghĩa giữ nguyên §32: chỉ thêm, lọc `classify`, IPv4 /32, giữ lại IP đã bỏ chặn.
+- **Lưu trữ**: `AppSetting "groupsync.groups"` (JSON list). `GET` / `PUT /api/group-sync/groups` chỉ dành cho quản trị viên. PUT ghi audit `group_sync_config` (thêm, bớt, danh sách mới).
+- **Kiểm tra tên** (`policy.validate_group_name`, dùng chung cho PUT và lúc nạp):
+  - chuẩn hoá NFC, dài 1–50 ký tự;
+  - chỉ gồm chữ / số Unicode, khoảng trắng đơn và `_ - . ( ) /`;
+  - không có khoảng trắng đầu / cuối;
+  - không phải bí danh khác hoa thường của `SCANPORT GROUP`, không trùng nhau theo `casefold`;
+  - tối đa 20 group.
+- **`policy.is_sync_group`**:
+  - `SCANPORT GROUP` trả True mà không chạm DB.
+  - Tên khác đọc danh sách qua phiên riêng, cache trong tiến trình 10 giây, có `threading.Lock`.
+  - Mọi lỗi (DB, JSON, sai kiểu, tên sai) cho danh sách rỗng, cũng cache 10 giây. App **không** dùng lại giá trị tốt cũ (fail-closed). Khi đó thông điệp từ chối nói rõ là không đọc được danh sách.
+  - Vẫn là predicate của `("update","IPHostGroup")` và được kiểm tra ở 4 lớp.
+- **Báo cáo / email drift** chỉ tính `GroupChange.group_name == SCANPORT GROUP`.
+- **Giao diện**:
+  - Card "Danh sách group được đồng bộ" trên trang Đồng bộ group: cảnh báo, xác nhận khi thêm hoặc xoá.
+  - Preview hiện Description của group trên từng firewall.
+- **Rủi ro chấp nhận**:
+  - Lộ tài khoản / token quản trị viên thì có thể thêm IP công khai /32 vào IP Host Group IPv4 bất kỳ trên firewall (chỉ thêm, không xoá).
+  - Admin thêm nhầm group dùng cho rule cho phép thì đồng bộ sẽ mở thêm truy cập.
+  - Tùy chọn chưa làm: bắt buộc nhãn `[SRB-SYNC]` trong Description do quản trị firewall gắn (kiểm soát hai phía).
+- **Giới hạn đã biết**:
+  - Lịch sử thay đổi của group bổ sung chưa xem được trên giao diện (chỉ có trong DB / audit).
+  - Không có quét drift định kỳ cho group bổ sung.
+  - `set_group_hosts` ghi đè cả HostList, nên thành viên do WebAdmin thêm đúng lúc app ghi có thể mất.
+  - Hai quản trị viên PUT cùng lúc thì người sau ghi đè; audit lưu đủ.
+  - Pod khác thấy group vừa bị gỡ sau tối đa 10 giây. Group vừa thêm: router đọc lại DB một lần trước khi từ chối.
+  - Group bổ sung: preview tra địa chỉ object đặt tên tay bằng `Get IPHost` (chỉ đọc; nhiều object thì đọc cả danh sách, có timeout). Lỗi ở group bổ sung không đổi trạng thái sức khoẻ firewall.
+  - Tên nhìn giống (chữ Cyrillic…) vẫn hợp lệ; chỉ chặn bí danh `SCANPORT GROUP` theo NFKC + casefold.

@@ -38,7 +38,7 @@ Phiên bản: **v2.2.0** · Thiết kế chi tiết: [`docs/architecture.md`](do
 | **Chặn nhanh** | Bóc IPv4/CIDR từ chat Teams, kể cả dạng làm mờ (`1.2.3[.]4`, `1.2.3(.)4`, `1.2.3[dot]4`), từ CSV/TXT kéo-thả hoặc nhập tay. Chặn trên nhiều firewall cùng lúc · chạy thử (dry-run) và xem trước XML · safe-list và chặn IP private để tránh tự khóa · tối đa 500 IP/lần |
 | **Không lỗi 504** | Mỗi firewall chỉ cần 3 lệnh trên 1 kết nối HTTPS (gộp lệnh tạo IP Host), các firewall chạy song song. Quá `JOB_SYNC_WAIT` giây thì chuyển sang công việc nền; giao diện hiện tiến độ từng firewall |
 | **IP Host Group** | Xem thành viên `SCANPORT GROUP` ngay từ cache PostgreSQL · quét lại nền · bỏ chặn, xóa IP Host do app tạo |
-| **Đồng bộ group** | Quản trị viên so khớp một IP Host Group (mặc định `SCANPORT GROUP`, danh sách gắn cứng trong mã) giữa các firewall: xem trước chênh lệch từng firewall rồi bấm *Áp dụng*. Chỉ thêm IP còn thiếu, không bao giờ xoá; bỏ qua IP private / safe-list / whitelist, Network / Range / IPv6 và IP đã bị bỏ chặn (qua app hoặc trên WebAdmin) · có audit và lịch sử thay đổi |
+| **Đồng bộ group** | Quản trị viên so khớp một IP Host Group (`SCANPORT GROUP` cố định + group do quản trị viên thêm trên giao diện) giữa các firewall: xem trước chênh lệch từng firewall rồi bấm *Áp dụng*. Chỉ thêm IP còn thiếu, không bao giờ xoá; bỏ qua IP private / safe-list / whitelist, Network / Range / IPv6 và IP đã bị bỏ chặn (qua app hoặc trên WebAdmin) · có audit và lịch sử thay đổi |
 | **Lịch sử thay đổi** | Ghi từng IP thêm/bớt: ai, lúc nào, lý do/ticket, số object trước → sau · **phát hiện sửa trực tiếp trên WebAdmin** · chuỗi băm SHA-256 · xuất CSV |
 
 ### Tự động chặn từ group chat Teams
@@ -103,7 +103,7 @@ Phiên bản: **v2.2.0** · Thiết kế chi tiết: [`docs/architecture.md`](do
 - **Firewall.**
   - Trình duyệt không gọi thẳng firewall: backend làm proxy, giữ credential và ghi audit.
   - Mọi lệnh XML đều qua **một điểm kiểm soát duy nhất**, `integrations/sophos/policy.py`. Chỉ cho phép: ghi IP Host, ghi
-    `SCANPORT GROUP`, và đọc (`Get`) dữ liệu VPN. Mọi lệnh ghi khác bị chặn và ghi audit `policy_violation`.
+    `SCANPORT GROUP` (và group đồng bộ do quản trị viên nhập, chỉ thêm), và đọc (`Get`) dữ liệu VPN. Mọi lệnh ghi khác bị chặn và ghi audit `policy_violation`.
 - **Cách chặn.** Mỗi IP/CIDR thành một **IP Host** có tên chính là địa chỉ đó (vd `45.138.12.16`). Sau đó app ghi lại
   toàn bộ `<HostList>` của group trong một lệnh, vì Sophos không cho thêm/bớt từng phần tử
   ([tài liệu IPHostGroup](https://docs.sophos.com/nsg/sophos-firewall/22.0/api/SYSTEM/Host%20and%20Services/IPHostGroup/operations/AddIpHostGroup&EditIpHostGroup.html)).
@@ -579,6 +579,8 @@ IP Host do app tạo.
 
 Chọn group và ít nhất 2 firewall rồi bấm **Xem trước**: app đọc group trên từng firewall (chỉ đọc) và hiện bảng *thành viên · cần thêm · giữ lại · bỏ qua*. *Giữ lại* là IP đã bị bỏ chặn trên một firewall tham gia (qua app, hoặc bị gỡ trên WebAdmin) — app không tự chặn lại. Bấm **Áp dụng** trong 15 phút để thêm IP còn thiếu; app đọc lại group, phát hiện thay đổi ngoài app và lọc lại trước khi ghi. Nếu có lệnh bỏ chặn sau khi xem trước, app từ chối và yêu cầu xem trước lại. Tối đa 500 IP mỗi firewall mỗi lần. Firewall lỗi / chưa có group không tham gia và được báo riêng.
 
+**Danh sách group**: `SCANPORT GROUP` luôn có. Quản trị viên thêm / xoá group bổ sung ngay trên trang (1–50 ký tự: chữ, số, khoảng trắng, `_ - . ( ) /`; tối đa 20). **Chỉ thêm IP Host Group IPv4 dùng trong rule CHẶN**: group dùng cho rule cho phép sẽ bị mở thêm truy cập khi đồng bộ. Mọi thay đổi ghi audit `group_sync_config`; các pod khác thấy thay đổi trong tối đa 10 giây.
+
 ### 6.4 Firewall
 
 Thêm / sửa / xóa firewall (quản trị viên). **Kiểm tra** thử đăng nhập API và kiểm tra `SCANPORT GROUP`. Mật khẩu được mã hóa
@@ -706,8 +708,8 @@ Thay đổi có hiệu lực ngay ở request kế tiếp. Logo nay ở *Cài đ
 - OIDC dùng PKCE và kiểm tra chữ ký JWKS, issuer, audience, tenant, nonce.
 
 **Phía firewall:**
-- `SCANPORT GROUP` **gắn cứng trong mã nguồn**.
-- `policy.py` phân tích mọi lệnh XML; chỉ cho tạo IP Host, ghi HostList của group trong `SYNC_GROUPS_ALLOWED` (gắn cứng, mặc định chỉ `SCANPORT GROUP`), xóa IP Host do app tạo, và `Get` dữ liệu VPN.
+- `SCANPORT GROUP` **gắn cứng trong mã nguồn**; chặn nhanh, tự động chặn, bỏ chặn chỉ thao tác group này.
+- `policy.py` phân tích mọi lệnh XML; chỉ cho tạo IP Host, ghi HostList của `SCANPORT GROUP` và group đồng bộ do quản trị viên nhập (tên được kiểm tra; không đọc được DB thì chỉ còn `SCANPORT GROUP`), xóa IP Host do app tạo, và `Get` dữ liệu VPN.
 - Trường mật khẩu, hash, khóa IPsec trong phản hồi của firewall bị lọc bỏ trước khi lưu hay ghi log.
 
 **Tự động chặn:**
@@ -800,6 +802,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.10.0** (09/12/2026) | Quản trị viên tự thêm / xoá group đồng bộ trên trang *Đồng bộ group* (lưu DB, kiểm tra tên, audit `group_sync_config`) — nới quy tắc gắn cứng theo yêu cầu chủ sản phẩm; `SCANPORT GROUP` cố định · `policy.py` fail-closed khi không đọc được danh sách · báo cáo / email drift chỉ tính `SCANPORT GROUP` · preview hiện mô tả group trên từng firewall · `PUT /api/group-sync/groups` |
 | **2.9.0** (09/12/2026) | Trang *Đồng bộ group* (quản trị viên): xem trước chênh lệch IP Host Group giữa các firewall rồi áp dụng, chỉ thêm, không xoá · danh sách group được ghi gắn cứng `SYNC_GROUPS_ALLOWED` trong `policy.py` · không thêm lại IP đã bỏ chặn · báo cáo không tính IP đồng bộ là lượt chặn mới · API `/api/group-sync/*` |
 | **2.8.0** (01/12/2026) | Tab *License* gom theo serial (hàng đầu nhóm: số gói, trạng thái, hạn gần nhất, bộ lọc *Nhắc*, phân trang theo nhóm) · quản trị viên bật / tắt nhắc gia hạn từng thiết bị hoặc hàng loạt (`PUT /api/licenses/alerts`, có audit); thiết bị tắt nhắc không nhận email / Teams / Discord, thiết bị mới mặc định được nhắc |
 | **2.7.1** (01/12/2026) | Sửa đồng bộ Sophos Central với credential cấp **organization / partner** (trước chỉ nhận cấp tenant, báo "Chỉ hỗ trợ credential cấp tenant"): tự liệt kê tenant rồi đọc license từng tenant |

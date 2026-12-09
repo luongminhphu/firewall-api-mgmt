@@ -300,6 +300,15 @@ Ví dụ:
         <!-- ------------------------------------------------ TAB: GROUP SYNC -->
         <section class="panel" data-panel="groupsync" id="panel-groupsync" role="tabpanel" aria-labelledby="tab-groupsync">
           <div class="card">
+            <div class="card-head"><h2>Danh sách group được đồng bộ</h2></div>
+            <div class="alert alert--warn" role="note">Chỉ thêm IP Host Group IPv4 dùng trong rule CHẶN. Group dùng cho rule cho phép (Allow / NAT) sẽ bị mở thêm truy cập khi đồng bộ. Mọi thay đổi được ghi audit.</div>
+            <div id="gs-list" class="row row--tight"></div>
+            <div class="row row--tight">
+              <input id="gs-new" placeholder="Tên IP Host Group, vd: SYNC TEST GROUP" maxlength="50" aria-label="Tên group cần thêm" />
+              <button class="btn" id="gs-add" type="button">Thêm group</button>
+            </div>
+          </div>
+          <div class="card">
             <div class="card-head"><h2>Đồng bộ group giữa các firewall</h2></div>
             <p class="muted tiny">Chỉ thêm IP còn thiếu, không xoá. IP private / safe-list / whitelist và IP đã bỏ chặn trên firewall đích được bỏ qua.</p>
             <div class="row row--tight">

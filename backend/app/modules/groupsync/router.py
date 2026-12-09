@@ -14,16 +14,30 @@ from ...core import jobs
 from ...core.audit import audit
 from ...core.db import get_session
 from ...core.deps import client_ip_of, job_response
-from ...core.models import Firewall, GroupChange
-from ...integrations.sophos.policy import BLOCK_GROUP, SYNC_GROUPS_ALLOWED, is_sync_group
+from ...core.models import AppSetting, Firewall, GroupChange
+from ...integrations.sophos.policy import (
+    BLOCK_GROUP, FIXED_SYNC_GROUPS, SYNC_GROUPS_KEY, invalidate_sync_groups, is_sync_group, normalize_group_list,
+)
 from . import service as svc
 
 router = APIRouter()
 
 
+def _allowed(group: str) -> bool:
+    """Trượt cache (pod khác vừa lưu danh sách) → đọc lại DB một lần trước khi từ chối."""
+    if is_sync_group(group):
+        return True
+    invalidate_sync_groups()
+    return is_sync_group(group)
+
+
 class PreviewIn(BaseModel):
     group: str = BLOCK_GROUP
     firewall_ids: list[int] | None = None
+
+
+class GroupsIn(BaseModel):
+    groups: list[str]
 
 
 class ApplyIn(BaseModel):
@@ -38,15 +52,48 @@ def _enabled(db: Session, ids: list[int] | None) -> list[Firewall]:
     return list(db.scalars(stmt))
 
 
+def _custom_from_db(db: Session) -> list[str]:
+    row = db.get(AppSetting, SYNC_GROUPS_KEY)
+    try:
+        return list(normalize_group_list(json.loads(row.value) if row and row.value else []))
+    except ValueError:
+        return []
+
+
+def _groups_out(custom: list[str]) -> dict:
+    return {"groups": [BLOCK_GROUP, *custom], "default": BLOCK_GROUP, "fixed": list(FIXED_SYNC_GROUPS), "custom": custom}
+
+
 @router.get("/api/group-sync/groups")
-def groups(p: dict = Depends(admin)):
-    return {"groups": list(SYNC_GROUPS_ALLOWED), "default": BLOCK_GROUP}
+def groups(db: Session = Depends(get_session), p: dict = Depends(admin)):
+    return _groups_out(_custom_from_db(db))
+
+
+@router.put("/api/group-sync/groups")
+def put_groups(request: Request, payload: GroupsIn = Body(...), db: Session = Depends(get_session),
+               p: dict = Depends(admin)):
+    try:
+        new = list(normalize_group_list(payload.groups))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    old = _custom_from_db(db)
+    row = db.get(AppSetting, SYNC_GROUPS_KEY) or AppSetting(key=SYNC_GROUPS_KEY)
+    row.value = json.dumps(new, ensure_ascii=False)
+    row.updated_by = p["user"][:120]
+    row.updated_at = dt.datetime.now(dt.timezone.utc)
+    db.merge(row)
+    audit(db, action="group_sync_config", fw=None, target=SYNC_GROUPS_KEY, result="ok", actor=p["user"],
+          client_ip=client_ip_of(request),
+          message=f"thêm {[x for x in new if x not in old]}, bớt {[x for x in old if x not in new]}, danh sách mới {new}"[:500])
+    db.commit()
+    invalidate_sync_groups()
+    return _groups_out(new)
 
 
 @router.post("/api/group-sync/preview")
 def preview(request: Request, payload: PreviewIn = Body(...), db: Session = Depends(get_session),
             p: dict = Depends(admin)):
-    if not is_sync_group(payload.group):
+    if not _allowed(payload.group):
         audit(db, action="policy_violation", fw=None, target=payload.group[:120], result="denied",
               message="Group không nằm trong danh sách được phép đồng bộ", group=payload.group[:120],
               actor=p["user"], client_ip=client_ip_of(request))
@@ -77,7 +124,7 @@ def apply(request: Request, payload: ApplyIn = Body(...), db: Session = Depends(
     if dt.datetime.now(dt.timezone.utc) - created > svc.MAX_AGE:
         raise HTTPException(409, "Bản xem trước đã quá 15 phút — hãy xem trước lại")
     group = res.get("group", "")
-    if not is_sync_group(group):
+    if not _allowed(group):
         raise HTTPException(403, "Group không nằm trong danh sách được phép đồng bộ")
     plan: dict[str, list[str]] = res["plan"]
     targets = {int(k) for k, v in plan.items() if v}

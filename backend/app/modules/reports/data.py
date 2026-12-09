@@ -19,6 +19,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ...core.models import AutoBlockMessage, AutoBlockRequest, GroupChange
+from ...integrations.sophos.policy import BLOCK_GROUP
 
 VN_TZ = dt.timezone(dt.timedelta(hours=7))
 PERIODS = (7, 14, 30)   # mốc nhanh; ngoài ra chọn khoảng ngày bất kỳ trên lịch (tối đa MAX_DAYS)
@@ -111,11 +112,12 @@ def build(db: Session, days: int | None = 7, now: dt.datetime | None = None, *, 
     start, end, days, label = resolve(days, date_from, date_to, now)
     s_utc, e_utc = start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
     adds = list(db.scalars(select(GroupChange).where(GroupChange.change_type == "add", GroupChange.ts >= s_utc,
-                                                     GroupChange.ts < e_utc,
+                                                     GroupChange.ts < e_utc, GroupChange.group_name == BLOCK_GROUP,
                                                      or_(GroupChange.source.is_(None), GroupChange.source != "group-sync")).order_by(GroupChange.ts, GroupChange.id)))
     # mọi lần gỡ sau đầu kỳ (kể cả sửa ngoài app) — để biết IP còn đang bị chặn không
     removes = list(db.scalars(select(GroupChange).where(
-        GroupChange.change_type.in_(("remove", "drift_remove")), GroupChange.ts >= s_utc).order_by(GroupChange.ts)))
+        GroupChange.change_type.in_(("remove", "drift_remove")), GroupChange.ts >= s_utc,
+        GroupChange.group_name == BLOCK_GROUP).order_by(GroupChange.ts)))
     rm_by: dict[tuple, list[GroupChange]] = defaultdict(list)
     for r in removes:
         rm_by[(r.firewall_id, r.value)].append(r)

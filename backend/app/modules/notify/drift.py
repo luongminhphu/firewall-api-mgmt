@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from ...core.config import settings
 from ...core.models import AppSetting, GroupChange
+from ...integrations.sophos.policy import BLOCK_GROUP
 from ..autoblock import settings as ab_settings
 from . import outbox, planner
 
@@ -53,7 +54,7 @@ def run(db: Session) -> int:
     if cursor is None:
         new_cursor, rows = top, []
     else:
-        rows = db.query(GroupChange).filter(GroupChange.id > cursor,
+        rows = db.query(GroupChange).filter(GroupChange.id > cursor, GroupChange.group_name == BLOCK_GROUP,
                                             GroupChange.change_type.in_(("drift_add", "drift_remove"))
                                             ).order_by(GroupChange.id).all()
         new_cursor = max([cursor] + [r.id for r in rows])
