@@ -853,3 +853,30 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   - `GET /api/licenses` thêm `alert` cho mỗi dòng. `planner.plan_now` bỏ các dòng `alert=false` trước khi gọi `plan` (hàm thuần giữ nguyên), nên áp dụng cho cả email và chat.
   - Giao diện: gom theo serial ở client (serial rỗng thì gom theo hãng + tên thiết bị), mặc định thu gọn, mở sẵn khi có lọc trạng thái / từ khoá, 20 nhóm mỗi trang, trạng thái nhóm ưu tiên `expiring` > `active` > `expired` > `perpetual`. Chip đếm đầu trang vẫn đếm theo gói.
   - Contract: thêm route `PUT /api/licenses/alerts` và khoá `muted_serials` (đã ghi lại snapshot có chủ đích).
+
+## 32. Đồng bộ IP Host Group giữa các firewall (v2.9.0, 09/12/2026)
+
+- **Mục tiêu**: một group chặn (mặc định `SCANPORT GROUP`) có cùng danh sách IP trên mọi firewall. Kiểu đồng bộ là **hợp, chỉ thêm**: IP có trên bất kỳ firewall nào được thêm vào firewall còn thiếu. App **không bao giờ xoá** thành viên và không tạo group.
+- **Danh sách group gắn cứng** (`policy.SYNC_GROUPS_ALLOWED`, mặc định `(BLOCK_GROUP,)`):
+  - Chủ sản phẩm duyệt mở rộng allowlist ngày 09/12/2026. ALLOWLIST `("update","IPHostGroup")` dùng `is_sync_group()`: so khớp chính xác, đọc biến module lúc gọi, có assert kiểu tuple chống lỗi gõ `("X")`.
+  - Kiểm tra ở bốn lớp: router (403 + audit `policy_violation`), `_block_locked`, `set_group_hosts`, `check_request`.
+  - Chỉ đưa vào group dùng trong rule **CHẶN**, vì giá trị được lọc bằng `classify`.
+  - Group thứ hai chỉ thêm được qua đồng bộ: không có cache, không có quét drift định kỳ, không bỏ chặn qua app.
+- **Luồng**: `POST /api/group-sync/preview` (job `gsync_preview`) → `POST /api/group-sync/apply {preview_id}` (job `gsync_apply`); `GET /api/group-sync/groups`. Cả ba chỉ dành cho Quản trị viên. Tên kind ngắn vì `Job.kind` là `String(16)`.
+  - **Xem trước** chỉ đọc. Mỗi firewall chạy `get_group` + `resolve_hosts(None, …)` (cache SCANPORT + suy từ tên, không đọc toàn bộ IP Host).
+    - Chỉ IPv4 đơn qua `classify` (safe-list, private, whitelist) mới vào tập hợp. Network / Range / IPv6 / tên không xác định thì "bỏ qua".
+    - Firewall lỗi / không có group / không phải IPv4 thì không tham gia, và preview gắn cờ `incomplete`.
+    - Plan lưu trong `Job.result_json` (`plan_ok`, `plan`).
+  - **Giữ lại** (C-01, C-12, C-18): không thêm lại IP mà thay đổi mới nhất trên **bất kỳ** firewall tham gia nào là `remove` / `drift_remove` (khớp `value` hoặc `object_name`), hoặc IP có trong snapshot nhưng không còn trên firewall (gỡ trên WebAdmin, chưa ghi drift). Bản ghi bỏ chặn của firewall đang có IP đó (chặn lại, đổi object) không tính. IP bị giữ chỉ được đồng bộ lại sau khi chặn tay trên firewall có bản ghi bỏ chặn.
+  - **Áp dụng**: server dùng plan đã lưu, không nhận IP từ client.
+    - Từ chối khi bản xem trước quá 15 phút, thiếu `plan_ok`, có bỏ chặn sau thời điểm xem trước (409), firewall ngoài plan hoặc đã tắt (400).
+    - Mỗi firewall chạy trong `fw_lock` theo thứ tự: đọc group live → snapshot cũ → `detect_drift` → `classify` lại → loại IP đã bỏ chặn → `_block_locked(group=)`.
+    - Không còn IP thì không gửi lệnh ghi (vẫn đọc group và ghi drift nếu có). Tối đa 500 IP mỗi firewall mỗi lần (`remaining`).
+- **Nhật ký**: `GroupChange` `add` với source `group-sync`, reason "Đồng bộ group (xem trước <id>)"; audit `block` từng IP. Mỗi lượt áp dụng có thêm một audit `group_sync` (người xem trước, người áp dụng, `linked` theo firewall, kết quả ok / partial / error). Group SCANPORT được làm mới cache sau khi ghi.
+- **Báo cáo**: thống kê lượt chặn mới loại source `group-sync` (nhãn "Đồng bộ group").
+- **Giới hạn đã biết**:
+  - Phần gỡ chặn / đang chặn của báo cáo vẫn tính IP chỉ có nhờ đồng bộ (C-17).
+  - `derive_host` tin tên object kiểu IP, nên object tên `1.2.3.4` trỏ IP khác sẽ lan đúng tên đó sang firewall khác (C-11, hành vi sẵn có).
+  - Lúc áp dụng, kiểm tra snapshot (gỡ trên WebAdmin chưa ghi drift) chỉ xét firewall đang ghi; firewall khác dựa vào drift đã ghi và kiểm tra 409. Preview chạy đúng lúc đang chặn có thể gắn nhãn "đã gỡ ngoài app" sai cho IP vừa thêm — xem trước lại là hết.
+  - Kiểm tra "bỏ chặn sau xem trước" so đồng hồ giữa các pod. Lớp kiểm tra trong `fw_lock` là lớp bảo vệ chính.
+- **Test**: `tests/group_sync_test.py` (3 mock, chạy SQLite + PostgreSQL); `policy_guard_test.py` có thêm ca tên group lạ, chuỗi con, rỗng, khác hoa thường, và vá danh sách.

@@ -1,0 +1,126 @@
+/* Trang Đồng bộ group (chỉ Quản trị viên): xem trước chênh lệch giữa các firewall, rồi áp dụng (chỉ thêm, không xoá). */
+import { api, errorBox, runJob } from "../api.js";
+import { confirmAction } from "../components/modal.js";
+import { progressBox, setBusy } from "../components/progress.js";
+import { resultChip } from "../components/badge.js";
+import { toast } from "../components/toast.js";
+import { state } from "../store.js";
+import { $, $$, esc } from "../util.js";
+
+let preview = null; // job xem trước gần nhất (server giữ plan; client chỉ gửi preview_id)
+const STATUS = {
+  ok: ["chip--ok", "Đã đọc"], no_group: ["chip--warn", "Chưa có group"],
+  bad_family: ["chip--warn", "Không phải IPv4"], error: ["chip--err", "Lỗi"],
+};
+const selectedIds = () => $$("#gs-fws input:checked").map((i) => Number(i.value));
+const missingTotal = (r) => (r.results || []).reduce((n, f) => n + (f.missing?.length || 0), 0);
+
+export async function loadGroupSync() {
+  const sel = $("#gs-group");
+  if (!sel.options.length) {
+    try {
+      const r = await api("/api/group-sync/groups");
+      sel.innerHTML = r.groups.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
+      sel.value = r.default;
+    } catch (ex) {
+      $("#gs-result").innerHTML = errorBox(ex);
+    }
+  }
+  const keep = new Set(selectedIds().map(String));
+  const first = !$("#gs-fws input");
+  $("#gs-fws").innerHTML = `<legend class="tiny muted">Firewall tham gia</legend>` + state.firewalls
+    .filter((f) => f.enabled !== false)
+    .map((f) => `<label class="check"><input type="checkbox" value="${f.id}"${first || keep.has(String(f.id)) ? " checked" : ""}> ${esc(f.name)}</label>`)
+    .join(" ");
+}
+
+function renderPreview(r) {
+  const warn = r.incomplete
+    ? `<div class="alert alert--warn" role="alert">Có firewall lỗi hoặc chưa có group nên không tham gia so khớp; hợp IP có thể chưa đầy đủ.</div>` : "";
+  const rows = (r.results || []).map((f) => {
+    const [cls, label] = STATUS[f.status] || ["", f.status];
+    const src = r.sources || {};
+    const miss = (f.missing || []).map((v) => `<li><span class="mono">${esc(v)}</span> <span class="muted tiny">← ${esc((src[v] || []).join(", "))}</span></li>`).join("");
+    const held = (f.held || []).map((h) => `<li><span class="mono">${esc(h.value)}</span> <span class="muted tiny">${h.reason ? esc(h.reason) : `bỏ chặn bởi ${esc(h.actor || "?")} lúc ${esc(h.at || "?")}`}${h.firewall ? ` · trên ${esc(h.firewall)}` : ""}</span></li>`).join("");
+    const skip = (f.skipped || []).map((s) => `<li><span class="mono">${esc(s.value)}</span> <span class="muted tiny">${esc(s.reason)}</span></li>`).join("");
+    const det = f.status !== "ok" ? (f.error ? `<div class="result-row result-row--err">${esc(f.error)}</div>` : "") : !(miss || held || skip) ? "" : `<details>
+        <summary>Chi tiết</summary>
+        ${miss ? `<p class="tiny">Cần thêm</p><ul>${miss}</ul>` : ""}
+        ${held ? `<p class="tiny">Giữ lại (đã bỏ chặn — không tự thêm lại)</p><ul>${held}</ul>` : ""}
+        ${skip ? `<p class="tiny">Bỏ qua${f.skipped_total > f.skipped.length ? ` (hiện ${f.skipped.length}/${f.skipped_total})` : ""}</p><ul>${skip}</ul>` : ""}
+      </details>`;
+    // Số đếm đứng trước, chi tiết ở dòng riêng: màn hẹp vẫn thấy cột quan trọng
+    return `<tr><td>${esc(f.firewall)}</td><td><span class="chip ${cls}">${label}</span></td>
+      <td class="mono">${f.missing?.length ?? 0}</td><td class="mono">${f.held?.length ?? 0}</td>
+      <td class="mono">${f.skipped_total ?? 0}</td><td class="mono">${f.members ?? "—"}</td></tr>${det ? `<tr><td colspan="6">${det}</td></tr>` : ""}`;
+  }).join("");
+  if (!r.plan_ok) return `<div class="card"><p class="error">Không tính được bản xem trước — hãy thử lại.</p></div>`;
+  return `<div class="card"><p>Hợp <strong>${r.union_count}</strong> IP trong <span class="mono">${esc(r.group)}</span>.</p>${warn}
+    <div class="table-wrap"><table class="table"><thead><tr><th>Firewall</th><th>Trạng thái</th><th>Cần thêm</th><th>Giữ lại</th><th>Bỏ qua</th><th>Thành viên</th></tr></thead>
+    <tbody>${rows}</tbody></table></div></div>`;
+}
+
+function renderApply(r) {
+  const body = (r.results || []).map((f) => {
+    const s = f.summary || {};
+    const rows = (f.rows || []).map((x) => `<div class="result-row">${resultChip(x.result)} <span class="mono">${esc(x.value)}</span>
+      <span class="result-row__msg">${esc(x.result === "added" ? "Đã tạo object và thêm vào group" : x.message || "")}</span></div>`).join("");
+    return `<div class="result-fw"><div class="result-fw__head"><span>${esc(f.firewall)}</span>
+      ${f.ok ? '<span class="chip chip--ok">OK</span>' : '<span class="chip chip--err">Có lỗi</span>'}
+      <span class="muted tiny">mới ${s.added || 0} · đã có ${s.existed || 0}${s.error ? ` · lỗi ${s.error}` : ""}</span></div>
+      ${f.error ? `<div class="result-row result-row--err">${esc(f.error)}</div>` : ""}
+      ${f.remaining > 0 ? `<div class="alert alert--warn">Còn ${f.remaining} IP chưa thêm — chạy lại Xem trước rồi Áp dụng.</div>` : ""}
+      ${rows ? `<details class="result-rows"${f.ok ? "" : " open"}><summary>Chi tiết ${(f.rows || []).length} IP</summary>${rows}</details>` : ""}</div>`;
+  }).join("");
+  return `<div class="card"><h3>Kết quả áp dụng</h3>${body}</div>`;
+}
+
+$("#gs-preview").addEventListener("click", async () => {
+  const ids = selectedIds();
+  if (ids.length < 2) return toast("Chọn ít nhất 2 firewall để so khớp", "err");
+  const b = $("#gs-preview"), box = $("#gs-result");
+  preview = null;
+  $("#gs-apply").disabled = true;
+  setBusy(b, true, "Đang đọc group…");
+  const names = ids.map((id) => state.firewalls.find((f) => f.id === id)?.name ?? String(id));
+  box.innerHTML = progressBox({ total: ids.length, firewalls: ids.map((id, i) => ({ id, name: names[i] })), results: [] }, false, "Đang đọc group trên firewall");
+  try {
+    const r = await runJob("/api/group-sync/preview", { group: $("#gs-group").value, firewall_ids: ids },
+      (job) => { if (job.status === "running") box.innerHTML = progressBox(job, false, "Đang đọc group trên firewall"); });
+    preview = r;
+    box.innerHTML = renderPreview(r);
+    $("#gs-apply").disabled = missingTotal(r) === 0;
+    if (missingTotal(r) === 0) toast("Các firewall đã khớp, không có gì cần thêm", "ok");
+  } catch (ex) {
+    box.innerHTML = errorBox(ex);
+  } finally {
+    setBusy(b, false);
+  }
+});
+
+$("#gs-apply").addEventListener("click", async () => {
+  if (!preview) return;
+  const n = missingTotal(preview), fws = (preview.results || []).filter((f) => f.missing?.length).length;
+  if (!await confirmAction({
+    title: "Áp dụng đồng bộ group",
+    html: `<p>Thêm <strong>${n}</strong> IP vào <span class="mono">${esc(preview.group)}</span> trên <strong>${fws}</strong> firewall. Không xoá thành viên nào.</p>`,
+    ok: "Áp dụng", danger: false,
+  })) return;
+  const b = $("#gs-apply"), box = $("#gs-result"), prev = box.innerHTML;
+  setBusy(b, true, "Đang áp dụng…");
+  try {
+    const r = await runJob("/api/group-sync/apply", { preview_id: preview.job_id },
+      (job) => { if (job.status === "running") box.innerHTML = progressBox(job, false, "Đang thêm IP"); });
+    box.innerHTML = renderApply(r);
+    const ok = (r.results || []).filter((x) => x.ok).length;
+    toast(`Đã áp dụng trên ${ok}/${(r.results || []).length} firewall`, ok === (r.results || []).length ? "ok" : "err");
+    preview = null;
+    b.disabled = true; // plan đã dùng; muốn đồng bộ tiếp phải xem trước lại
+  } catch (ex) {
+    box.innerHTML = errorBox(ex, ex.status === 409 ? "Bản xem trước không còn dùng được" : "Không áp dụng được")
+      .replace("</div></div>", `<p class="alert__hint">Hãy bấm Xem trước lại.</p></div></div>`) + prev;
+    b.disabled = false;
+  } finally {
+    if (b.getAttribute("aria-busy") === "true") setBusy(b, false);
+  }
+});

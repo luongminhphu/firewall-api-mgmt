@@ -61,3 +61,14 @@
 
 ## 2026-12-01: 2.8.0 nhóm theo serial + bật/tắt nhắc từng thiết bị
 - T-06 xong. run_all 36/36 sạch; license_test sạch trên PostgreSQL. Bỏ Gate (rủi ro TB, không chạm vùng nhạy cảm).
+
+## 2026-12-09: Đồng bộ IP Host Group (v2.9.0)
+- Lưu PLAN / CHALLENGES license vào `.vibe/archive/2026-12-01-license/`; viết PLAN mới D1–D9.
+- Gate 1 (Fable): PASS WITH CONCERNS, F1–F10 → C-01..C-11. C-03 bị từ chối một phần: giữ danh sách gắn cứng vì người dùng yêu cầu.
+- T-01 (Sonnet) xong. Opus đọc diff: policy dùng `is_sync_group`; `block_on_firewall(group=)`; `policy_guard` và `contract` pass.
+- Gate 2 của T-01 gộp với T-02 (cùng milestone ghi firewall, T-01 nhỏ).
+- T-02 (Sonnet) xong; kind job là `gsync_*` vì `Job.kind` String(16). Gate 2 vòng 1: tái hiện được trường hợp IP bị gỡ trên WebAdmin bị thêm lại → C-12..C-18 → T-05 (Sonnet).
+- T-03 frontend (Sonnet). Chạy thử UI thật bằng 2 mock: số liệu đúng. Opus sửa: details rỗng, thứ tự cột trên mobile, câu tiếng Anh của firewall.
+- Gate 2 vòng 2: chỉ có Minor. Opus sửa C-19, C-20, C-22, C-23 và thêm test C-20.
+- Docs README, §32, phiên bản 2.9.0 (Opus).
+- Kiểm chứng: `run_all.sh` 0 bộ lỗi; `group_sync_test` pass trên SQLite + PostgreSQL; chạy lại `group_sync` / `ui_smoke` sau sửa cuối: FAILS 0.

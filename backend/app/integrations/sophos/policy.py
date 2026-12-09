@@ -24,6 +24,12 @@ BLOCK_GROUP_FAMILY: Final[str] = "IPv4"
 # muốn thêm group phải sửa mã, review, build lại image (cùng nguyên tắc với BLOCK_GROUP).
 VPN_RULE_GROUPS_ALLOWED: Final[tuple[str, ...]] = ("VPN",)
 
+# Các IP Host Group app được GHI HostList (thêm thành viên). CHỈ đưa vào group dùng trong rule CHẶN,
+# vì giá trị được lọc theo `classify` (safe-list / IP private / whitelist). Muốn thêm phải sửa mã, review,
+# build lại image; chủ sản phẩm duyệt 2026-12-09.
+SYNC_GROUPS_ALLOWED: Final[tuple[str, ...]] = (BLOCK_GROUP,)
+assert isinstance(SYNC_GROUPS_ALLOWED, tuple) and all(isinstance(x, str) and x for x in SYNC_GROUPS_ALLOWED)
+
 
 class GroupPolicyError(ValueError):
     """Yêu cầu thao tác trên group khác BLOCK_GROUP."""
@@ -46,8 +52,9 @@ class PolicyViolation(GroupPolicyError):
     """Lệnh gửi firewall nằm ngoài allowlist (bị chặn trước khi gửi)."""
 
 
-def _only_block_group(name: str | None) -> bool:
-    return name == BLOCK_GROUP
+def is_sync_group(name: str | None) -> bool:
+    """So khớp chính xác (không strip, phân biệt hoa thường); đọc biến module lúc gọi để test vá được."""
+    return bool(name) and name in SYNC_GROUPS_ALLOWED
 
 
 def _vpn_rule_group(name: str | None) -> bool:
@@ -62,7 +69,7 @@ ALLOWLIST: Final[dict[tuple[str, str], Callable[[str | None], bool] | None]] = {
     ("get", "IPHostGroup"): None,
     ("add", "IPHost"): None,                       # tạo object chặn (tên = IP/CIDR)
     ("remove", "IPHost"): None,                    # + kiểm tra object do app tạo: check_remove_iphost()
-    ("update", "IPHostGroup"): _only_block_group,  # chỉ ghi HostList của SCANPORT GROUP
+    ("update", "IPHostGroup"): is_sync_group,  # chỉ ghi HostList của group trong SYNC_GROUPS_ALLOWED
     # Module VPN — CHỈ ĐỌC (docs/architecture.md §5). Không có thao tác ghi nào lên các entity này.
     ("get", "User"): None,
     ("get", "UserGroup"): None,
@@ -112,7 +119,7 @@ def check_request(inner_xml: str) -> list[tuple[str, str, str | None]]:
                 _deny(op, ent.tag, name)
             cond = ALLOWLIST[key]
             if cond is not None and not cond(name):
-                _deny(op, ent.tag, name, f"chỉ được thao tác '{BLOCK_GROUP}'")
+                _deny(op, ent.tag, name, "group không nằm trong danh sách được phép ghi")
             allowed.append((op, ent.tag, name))
     return allowed
 

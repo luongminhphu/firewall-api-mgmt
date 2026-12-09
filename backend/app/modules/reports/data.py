@@ -15,7 +15,7 @@ import datetime as dt
 from collections import Counter, defaultdict
 from statistics import median
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from ...core.models import AutoBlockMessage, AutoBlockRequest, GroupChange
@@ -25,6 +25,7 @@ PERIODS = (7, 14, 30)   # mốc nhanh; ngoài ra chọn khoảng ngày bất k�
 MAX_DAYS = 366
 METHOD_LABEL = {"manual": "Thủ công", "auto": "Tự động"}
 SOURCE_LABEL = {"paste": "Dán từ Teams", "manual": "Nhập tay", "csv": "CSV / TXT", "teams-auto": "Lệnh SOC (Teams)",
+                "group-sync": "Đồng bộ group",
                 "": "—"}
 
 
@@ -110,7 +111,8 @@ def build(db: Session, days: int | None = 7, now: dt.datetime | None = None, *, 
     start, end, days, label = resolve(days, date_from, date_to, now)
     s_utc, e_utc = start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
     adds = list(db.scalars(select(GroupChange).where(GroupChange.change_type == "add", GroupChange.ts >= s_utc,
-                                                     GroupChange.ts < e_utc).order_by(GroupChange.ts, GroupChange.id)))
+                                                     GroupChange.ts < e_utc,
+                                                     or_(GroupChange.source.is_(None), GroupChange.source != "group-sync")).order_by(GroupChange.ts, GroupChange.id)))
     # mọi lần gỡ sau đầu kỳ (kể cả sửa ngoài app) — để biết IP còn đang bị chặn không
     removes = list(db.scalars(select(GroupChange).where(
         GroupChange.change_type.in_(("remove", "drift_remove")), GroupChange.ts >= s_utc).order_by(GroupChange.ts)))

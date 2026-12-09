@@ -16,7 +16,7 @@ from ...core.audit import audit
 from ...core.models import Firewall, GroupCache
 from ..firewalls.service import client_for, mark_status, test_firewall  # noqa: F401
 from .parse import classify, host_object_name, legacy_object_name
-from ...integrations.sophos.policy import BLOCK_GROUP, BLOCK_GROUP_FAMILY
+from ...integrations.sophos.policy import BLOCK_GROUP, BLOCK_GROUP_FAMILY, GroupPolicyError, is_sync_group
 from ...integrations.sophos import SophosAuthError, SophosClient, SophosError, build_iphostgroup_xml, pretty_xml
 
 
@@ -151,6 +151,7 @@ def block_on_firewall(
     client_ip: str = "",
     dry_run: bool = False,
     who: dict | None = None,
+    group: str = BLOCK_GROUP,
 ) -> dict:
     """Chặn danh sách IP trên MỘT firewall.
 
@@ -160,12 +161,14 @@ def block_on_firewall(
     """
     with fw_lock(fw.id), client_for(fw) as cli:
         return _block_locked(db, fw, cli, entries, reason=reason, source=source, actor=actor,
-                             client_ip=client_ip, dry_run=dry_run, who=who)
+                             client_ip=client_ip, dry_run=dry_run, who=who, group=group)
 
 
 def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[dict], *, reason: str,
-                  source: str, actor: str, client_ip: str, dry_run: bool, who: dict | None) -> dict:
-    group = BLOCK_GROUP  # cố định — xem policy.py
+                  source: str, actor: str, client_ip: str, dry_run: bool, who: dict | None,
+                  group: str = BLOCK_GROUP) -> dict:
+    if not is_sync_group(group):  # phòng thủ nhiều lớp — policy.py là chốt cuối
+        raise GroupPolicyError(f"Group '{group[:80]}' không nằm trong danh sách được phép ghi")
     who = who or {"user": actor, "name": actor, "method": "local"}
     fail = dict(group=group, reason=reason, source=source, actor=actor, client_ip=client_ip)
     try:
@@ -191,7 +194,7 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
 
     # Giá trị IP/CIDR của thành viên hiện có — chỉ từ cache + suy từ tên, KHÔNG gọi firewall.
     # Object tạo tay chưa có trong cache: nếu trùng IP, firewall trả 503 và nhánh xử lý 503 bên dưới sẽ tìm ra.
-    det, _ = resolve_hosts(None, group_hosts, cached_details(db, fw.id))
+    det, _ = resolve_hosts(None, group_hosts, cached_details(db, fw.id) if group == BLOCK_GROUP else {})
     member_value = {n: _host_value(h) for n, h in det.items()}
     in_group = {host_object_name(v): n for n, v in member_value.items() if v}
 
@@ -250,7 +253,7 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
     group_result = {"changed": False, "code": "", "message": ""}
     if to_link:
         group_result = _link_to_group(db, fw, cli, rows, to_link, group_hosts, group_desc, group_family,
-                                      who=who, reason=reason, source=source, client_ip=client_ip)
+                                      who=who, reason=reason, source=source, client_ip=client_ip, group=group)
 
     for r in rows:
         audit(
@@ -320,9 +323,8 @@ def _apply_add_result(cli: SophosClient, row: dict, res, all_hosts) -> None:
 
 def _link_to_group(db: Session, fw: Firewall, cli: SophosClient, rows: list[dict], to_link: list[str],
                    group_hosts: list[str], group_desc: str, group_family: str, *, who: dict, reason: str,
-                   source: str, client_ip: str) -> dict:
+                   source: str, client_ip: str, group: str = BLOCK_GROUP) -> dict:
     """Ghi lại HostList (một lệnh) + nhật ký thay đổi + snapshot. Lỗi → đánh dấu các dòng liên quan."""
-    group = BLOCK_GROUP
     merged = group_hosts + [h for h in to_link if h not in group_hosts]
     try:
         gres = cli.set_group_hosts(group, merged, group_desc, group_family)
