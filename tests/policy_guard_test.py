@@ -122,7 +122,8 @@ from unittest import mock  # noqa: E402
 from app.core.models import AppSetting  # noqa: E402
 
 SYNC = "SYNC TEST GROUP"
-UPD = '<Set operation="update"><IPHostGroup><Name>{}</Name></IPHostGroup></Set>'
+TAG = "[SRB-SYNC]"
+UPD = '<Set operation="update"><IPHostGroup><Name>{}</Name><Description>' + TAG + ' t</Description></IPHostGroup></Set>'
 
 
 def set_setting(value):
@@ -147,7 +148,7 @@ def allowed(nm):
 
 def sent_ok(nm):
     try:
-        return cli.set_group_hosts(nm, []).ok
+        return cli.set_group_hosts(nm, [], TAG + " t").ok
     except GroupPolicyError:
         return False
 
@@ -162,6 +163,43 @@ for label, nm in (("bí danh hoa/thường", "scanport group"), ("chuỗi con", 
     before_req = requests_sent()
     chk(f"update IPHostGroup {label} bị chặn", not allowed(nm))
     chk(f"update IPHostGroup {label} — không gửi gì", requests_sent() == before_req)
+# 2b) nhãn [SRB-SYNC] (C-03): gửi thẳng qua cli._post, phải là PolicyViolation (không phải lớp con / ValueError khác)
+G = '<IPHostGroup><Name>{}</Name>{}</IPHostGroup>'
+for label, desc in (("không Description", ""), ("Description rỗng", "<Description></Description>"),
+                    ("nhãn chữ thường", "<Description>[srb-sync] x</Description>"),
+                    ("nhãn không ở đầu", "<Description>x [SRB-SYNC]</Description>")):
+    before_req, before_v = requests_sent(), violations()
+    try:
+        cli._post('<Set operation="update">' + G.format(SYNC, desc) + "</Set>")
+        chk(f"thiếu nhãn ({label}): bị chặn", False, "lệnh đã được gửi!")
+    except Exception as exc:  # noqa: BLE001
+        chk(f"thiếu nhãn ({label}): PolicyViolation, không gửi gì, có audit",
+            type(exc) is PolicyViolation and requests_sent() == before_req and violations() == before_v + 1, repr(exc))
+before_req = requests_sent()
+try:
+    cli._post('<Set operation="update">' + G.format(SYNC, f"<Description>{TAG} x</Description>") + "</Set>")
+    chk("có nhãn: tới mock", requests_sent() > before_req)
+except PolicyViolation as exc:
+    chk("có nhãn: tới mock", False, str(exc))
+before_req = requests_sent()
+try:
+    cli._post('<Set operation="update">' + G.format(SYNC, f"<Description>{TAG} x</Description>")
+              + G.format(SYNC, "<Description>y</Description>") + "</Set>")
+    chk("hai entity, một thiếu nhãn: bị chặn", False, "lệnh đã được gửi!")
+except Exception as exc:  # noqa: BLE001
+    chk("hai entity, một thiếu nhãn: bị chặn, không gửi gì", type(exc) is PolicyViolation and requests_sent() == before_req,
+        repr(exc))
+try:
+    check_request('<Set operation="update">' + G.format(policy.BLOCK_GROUP, "<Description></Description>") + "</Set>")
+    chk("SCANPORT GROUP Description rỗng vẫn được phép", True)
+except PolicyViolation as exc:
+    chk("SCANPORT GROUP Description rỗng vẫn được phép", False, str(exc))
+before_req = requests_sent()
+try:
+    cli.set_group_hosts(SYNC, [], "không nhãn")
+    chk("set_group_hosts group bổ sung thiếu nhãn → GroupPolicyError", False)
+except GroupPolicyError:
+    chk("set_group_hosts group bổ sung thiếu nhãn → GroupPolicyError, không gửi gì", requests_sent() == before_req)
 # 3) xoá khỏi DB -> chặn lại
 set_setting(None)
 chk("xoá khỏi DB: bị chặn", not allowed(SYNC))

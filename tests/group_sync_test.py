@@ -40,15 +40,16 @@ def wait(r):
 # Mock B (4463): kèm IP private + Network trong SCANPORT GROUP; mock C (4464) sẽ bị tắt sau khi đăng ký
 SG = "SYNC TEST GROUP"
 SYNC_IP = "91.240.118.5"
+C_ONLY_IP = "193.32.162.5"
 
 
-def seed(port, extra_hosts, extra_members, sync_members=()):
+def seed(port, extra_hosts, extra_members, sync_members=(), desc="[SRB-SYNC] t"):
     st = f"/tmp/mock_gs_{port}.json"
     base = {"hosts": {"SOC_BLOCK_45_155_204_11": {"HostType": "IP", "IPAddress": "45.155.204.11", "Description": ""}},
             "groups": {"SCANPORT GROUP": {"Description": "x", "IPFamily": "IPv4",
                                           "HostList": ["SOC_BLOCK_45_155_204_11", *extra_members]}}}
     base["hosts"].update(extra_hosts)
-    base["groups"][SG] = {"Description": "t", "IPFamily": "IPv4", "HostList": list(sync_members)}
+    base["groups"][SG] = {"Description": desc, "IPFamily": "IPv4", "HostList": list(sync_members)}
     base["hosts"].update({n: {"HostType": "IP", "IPAddress": n, "Description": ""} for n in sync_members})
     json.dump(base, open(st, "w"))
     return st
@@ -57,7 +58,7 @@ def seed(port, extra_hosts, extra_members, sync_members=()):
 states = {4463: seed(4463, {"10.9.9.9": {"HostType": "IP", "IPAddress": "10.9.9.9", "Description": ""},
                             "NET1": {"HostType": "Network", "IPAddress": "198.51.100.0", "Subnet": "255.255.255.0",
                                      "Description": ""}}, ["10.9.9.9", "NET1"], [SYNC_IP]),
-          4464: seed(4464, {}, [])}
+          4464: seed(4464, {}, [], [C_ONLY_IP], desc="t")}  # C: group bổ sung KHÔNG có nhãn
 # Q1: object đặt tên tay trong group bổ sung (không suy được IP từ tên) → preview phải tra địa chỉ trên firewall
 HAND_IP = "185.220.101.9"
 _st = json.load(open(states[4463]))
@@ -292,10 +293,24 @@ try:
         t = c.post("/api/login", json={"user": f"gs.{perm}", "password": {"write": "Gsync2027Write!", "readonly": "Gsync2027Read!"}[perm]}).json()["token"]
         r = c.put("/api/group-sync/groups", json={"groups": [SG]}, headers={"X-Auth-Token": t})
         chk(f"PUT groups {perm} → 403", r.status_code == 403, r.text)
+    # ---- 5b') thông báo Infra (outbox): bật notify, email + URL Teams
+    from app.core.models import EmailOutbox  # noqa: E402
+    TOK = "TOKGsyncSecret99"
+    c.put("/api/notify/settings", json={"enabled": True, "infra_emails": ["infra@hsc.com.vn"]}, headers=H)
+    c.put("/api/notify/chat", json={"teams_url": f"http://127.0.0.1:4470/_workflow?sig={TOK}"}, headers=H)
+
+    def outbox(kind):
+        with SessionLocal() as db:
+            return [(e.channel, e.body, e.dedupe_key) for e in db.query(EmailOutbox).filter(EmailOutbox.kind == kind)]
     r = c.put("/api/group-sync/groups", json={"groups": [SG, "SCANPORT GROUP"]}, headers=H)
     chk("PUT [SYNC TEST GROUP] → GET có (SCANPORT được bỏ qua)",
         r.status_code == 200 and r.json()["custom"] == [SG] and c.get("/api/group-sync/groups", headers=H).json()["groups"]
         == ["SCANPORT GROUP", SG], r.text)
+    oc = outbox("group_sync_config")
+    chk("PUT thêm group → 1 email + 1 teams group_sync_config, dedupe_key có kênh",
+        sorted(x[0] for x in oc) == ["email", "teams"] and all(x[2].endswith(":" + x[0]) for x in oc), oc)
+    c.put("/api/group-sync/groups", json={"groups": [SG]}, headers=H)
+    chk("PUT lại y hệt → không thêm tin", len(outbox("group_sync_config")) == 2, outbox("group_sync_config"))
     au = c.get("/api/audit", params={"action": "group_sync_config"}, headers=H).json()["rows"]
     chk("audit group_sync_config có", any(SG in (x.get("message") or "") for x in au), au)
     js = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
@@ -321,6 +336,80 @@ try:
     rep = c.get("/api/reports/summary", params={"days": 7}, headers=H).json()
     ipx = [i for i in rep["ips"] if i["ip"] == IPX]
     chk("báo cáo: drift_remove ở group khác không ghi IPX 'Đã gỡ'", ipx and ipx[0]["status"] == "Đang chặn", ipx)
+    # ---- 5c) nhãn [SRB-SYNC]: preview not_tagged, gỡ nhãn sau preview, đọc lại trước Set
+    def setdesc(port, d):
+        httpx.post(f"https://127.0.0.1:{port}/_group_desc", params={"name": SG, "description": d}, verify=False, timeout=5)
+
+    def b_stats():
+        return httpx.get("https://127.0.0.1:4463/_stats", verify=False, timeout=5).json()
+
+    r = c.put("/api/group-sync/groups", json={"groups": [SG]}, headers=H)
+    jt = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf, C]}, headers=H))
+    rt = {x["firewall_id"]: x for x in jt["results"]}
+    chk("nhãn: C thiếu nhãn → not_tagged + incomplete", rt[C]["status"] == "not_tagged" and jt["incomplete"] is True, rt[C])
+    chk("nhãn: IP chỉ có ở C không vào hợp / plan; C không có trong plan",
+        str(C) not in jt["plan"] and all(C_ONLY_IP not in v for v in jt["plan"].values())
+        and C_ONLY_IP not in json.dumps(jt["sources"]), jt["plan"])
+    IPN = "45.141.84.10"
+    fa.add_ip_host(IPN, "IP", IPN, "t")
+    ga = fa.get_group(SG)
+    fa.set_group_hosts(SG, ga["hosts"] + [IPN], ga["description"], "IPv4")
+    jn = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    chk("nhãn: preview A,B → B thiếu IPN", jn["plan"][str(Bf)] == [IPN], jn["plan"])
+    setdesc(4463, "x")  # quản trị firewall gỡ nhãn trên B sau preview
+    httpx.post("https://127.0.0.1:4463/_reset_stats", verify=False, timeout=5)
+    an = wait(c.post("/api/group-sync/apply", json={"preview_id": jn["job_id"]}, headers=H))
+    rb = next(x for x in an["results"] if x["firewall_id"] == Bf)
+    hosts_b = json.load(open(states[4463]))["hosts"]
+    chk("nhãn: gỡ nhãn sau preview → apply lỗi trên B, không Set, không tạo IPHost",
+        rb["ok"] is False and "SRB-SYNC" in rb["error"] and b_stats()["set_requests"] == 0 and IPN not in hosts_b, (rb, b_stats()))
+    from app.core.models import Firewall  # noqa: E402
+    from app.modules.firewalls.service import client_for  # noqa: E402
+    from app.modules.ipblock.service import _link_to_group, block_on_firewall  # noqa: E402
+    with SessionLocal() as db:
+        fwb = db.get(Firewall, Bf)
+        rbl = block_on_firewall(db, fwb, [{"value": "45.141.84.11", "kind": "IP"}], group=SG, source="group-sync")
+        chk("nhãn: _block_locked chốt thiếu nhãn (không Set, không IPHost mới)",
+            rbl["ok"] is False and "SRB-SYNC" in rbl["error"] and b_stats()["set_requests"] == 0
+            and "45.141.84.11" not in json.load(open(states[4463]))["hosts"], rbl)
+        # C-01: Description đổi giữa Get và Set → không Set
+        setdesc(4463, "[SRB-SYNC] Test dong bo")
+        with client_for(fwb) as cli_b:
+            g0 = cli_b.get_group(SG)
+            setdesc(4463, "x")  # gỡ nhãn sau khi đã Get
+            rows = [{"value": IPN, "object": IPN, "result": "added", "code": "", "message": ""}]
+            out = _link_to_group(db, fwb, cli_b, rows, [IPN], g0["hosts"], g0["description"], "IPv4",
+                                 who={"user": "t", "name": "t", "method": "local"}, reason="t", source="group-sync",
+                                 client_ip="", group=SG)
+        chk("nhãn C-01: Description đổi giữa Get và Set → không Set, dòng lỗi",
+            out["changed"] is False and rows[0]["result"] == "error" and b_stats()["set_requests"] == 0, (out, rows))
+        # C-01: HostList đổi giữa Get và Set → không Set
+        setdesc(4463, "[SRB-SYNC] Test dong bo")
+        with client_for(fwb) as cli_b:
+            g1 = cli_b.get_group(SG)
+            rows = [{"value": IPN, "object": IPN, "result": "added", "code": "", "message": ""}]
+            out = _link_to_group(db, fwb, cli_b, rows, [IPN], g1["hosts"] + ["OBJ_KHAC"], g1["description"], "IPv4",
+                                 who={"user": "t", "name": "t", "method": "local"}, reason="t", source="group-sync",
+                                 client_ip="", group=SG)
+        chk("nhãn C-01: HostList đổi giữa Get và Set → không Set",
+            out["changed"] is False and rows[0]["result"] == "error" and b_stats()["set_requests"] == 0, (out, rows))
+    setdesc(4463, "[SRB-SYNC] t")
+    # thông báo apply: group bổ sung → 1 email + 1 teams; SCANPORT → không có
+    n0 = len(outbox("group_sync_apply"))
+    jn2 = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    wait(c.post("/api/group-sync/apply", json={"preview_id": jn2["job_id"]}, headers=H))
+    oa = outbox("group_sync_apply")[n0:]
+    chk("apply group bổ sung → 1 email + 1 teams group_sync_apply", sorted(x[0] for x in oa) == ["email", "teams"], oa)
+    tb = next((x[1] for x in oa if x[0] == "teams"), "")
+    chk("tin teams không chứa lỗi thô / IP / URL", "SRB-SYNC" not in tb and IPN not in tb and TOK not in tb and SG in tb, tb)
+    IPS = "45.141.84.12"
+    fa.add_ip_host(IPS, "IP", IPS, "t")
+    gs = fa.get_group("SCANPORT GROUP")
+    fa.set_group_hosts("SCANPORT GROUP", gs["hosts"] + [IPS], gs["description"], "IPv4")
+    js = wait(c.post("/api/group-sync/preview", json={"group": "SCANPORT GROUP", "firewall_ids": [A, Bf]}, headers=H))
+    wait(c.post("/api/group-sync/apply", json={"preview_id": js["job_id"]}, headers=H))
+    chk("apply SCANPORT → không thêm group_sync_apply", len(outbox("group_sync_apply")) == n0 + 2, outbox("group_sync_apply"))
+
     r = c.put("/api/group-sync/groups", json={"groups": []}, headers=H)
     chk("PUT [] OK", r.status_code == 200 and r.json()["custom"] == [], r.text)
     r = c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H)

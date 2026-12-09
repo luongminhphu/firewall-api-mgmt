@@ -903,7 +903,7 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Rủi ro chấp nhận**:
   - Lộ tài khoản / token quản trị viên thì có thể thêm IP công khai /32 vào IP Host Group IPv4 bất kỳ trên firewall (chỉ thêm, không xoá).
   - Admin thêm nhầm group dùng cho rule cho phép thì đồng bộ sẽ mở thêm truy cập.
-  - Tùy chọn chưa làm: bắt buộc nhãn `[SRB-SYNC]` trong Description do quản trị firewall gắn (kiểm soát hai phía).
+  - Đã giảm nhẹ ở v2.11.0 (§34): bắt buộc nhãn `[SRB-SYNC]` do quản trị firewall gắn, và thông báo Infra.
 - **Giới hạn đã biết**:
   - Lịch sử thay đổi của group bổ sung chưa xem được trên giao diện (chỉ có trong DB / audit).
   - Không có quét drift định kỳ cho group bổ sung.
@@ -912,3 +912,25 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   - Pod khác thấy group vừa bị gỡ sau tối đa 10 giây. Group vừa thêm: router đọc lại DB một lần trước khi từ chối.
   - Group bổ sung: preview tra địa chỉ object đặt tên tay bằng `Get IPHost` (chỉ đọc; nhiều object thì đọc cả danh sách, có timeout). Lỗi ở group bổ sung không đổi trạng thái sức khoẻ firewall.
   - Tên nhìn giống (chữ Cyrillic…) vẫn hợp lệ; chỉ chặn bí danh `SCANPORT GROUP` theo NFKC + casefold.
+
+## 34. Nhãn `[SRB-SYNC]` và thông báo Infra cho group bổ sung (v2.11.0, 09/12/2026)
+
+- **Mục tiêu**: giảm hai rủi ro chấp nhận ở §33 (lộ tài khoản quản trị viên, thêm nhầm group dùng cho rule cho phép) bằng kiểm soát hai phía và cảnh báo.
+- **Nhãn (hướng A)**:
+  - Group khác `SCANPORT GROUP` chỉ được đọc để đồng bộ và ghi khi Description của group **trên chính firewall đó** bắt đầu bằng `[SRB-SYNC]` (`policy.SYNC_TAG`, so khớp `startswith`, phân biệt hoa thường). Quản trị firewall gắn nhãn trên WebAdmin; app không bao giờ tự gắn hay sửa Description.
+  - Preview: group thiếu nhãn có trạng thái `not_tagged`, kiểm tra trước khi tra `Get IPHost`.
+  - Apply / `_block_locked`: kiểm tra nhãn trên bản đọc mới nhất trước khi tạo IP Host (không để object mồ côi). Ngay trước `Set` đọc lại group; nếu Description hoặc HostList đổi thì không ghi.
+  - `policy.check_request` từ chối `update IPHostGroup` cho group bổ sung khi `<Description>` trong XML thiếu nhãn. Lớp này chỉ chặn lỗi lập trình: XML do app dựng nên nguồn tin thật là Description đọc từ firewall.
+  - `SCANPORT GROUP` không cần nhãn; chặn nhanh, tự động chặn, bỏ chặn không đổi.
+- **Thông báo Infra (hướng B)**, `modules/groupsync/notify.py`, qua outbox (email `infra_emails` + Teams / Discord nếu cấu hình):
+  - `group_sync_config` khi danh sách group thay đổi (PUT không đổi gì thì không gửi).
+  - `group_sync_apply` sau mỗi lần áp dụng lên group bổ sung (không gửi cho `SCANPORT GROUP`).
+  - Chỉ gửi khi công tắc chung của module thông báo đang bật (giống các thông báo khác).
+  - `dedupe_key` theo sự kiện và kênh; tin chat chỉ chứa tên group, người thực hiện, số IP theo firewall, số lỗi và liên kết (không chèn chuỗi tự do).
+- **Giới hạn đã biết**:
+  - Thông báo là kiểm soát phát hiện (yếu): kẻ có quyền quản trị viên vẫn ghi được vào group đã có nhãn; email đến chậm tối đa `NOTIFY_INTERVAL_SECONDS` (C-10).
+  - Gỡ nhãn trên firewall nguồn sau khi preview không chặn việc ghi lên firewall đích còn nhãn (C-11).
+  - Chưa kiểm chứng trên Sophos thật rằng `[` `]` được giữ nguyên trong Description (C-13) — cần thử trên firewall lab trước khi dùng.
+  - Nếu group bị sửa giữa lần đọc và lần ghi, IP Host đã tạo nằm lại trên firewall chưa thuộc group; lần áp dụng sau dùng lại (Gate 2 F1). HostList so theo tập hợp, không theo thứ tự (F2).
+  - Description có khoảng trắng đầu được đọc đã cắt (xmltodict) nên vẫn tính là có nhãn, và khi ghi app gửi bản đã cắt (F3).
+  - Nâng cấp từ v2.10.0: group bổ sung đang dùng sẽ dừng đồng bộ cho tới khi quản trị firewall gắn nhãn.

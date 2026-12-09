@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import logging
+import uuid
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from pydantic import BaseModel
@@ -18,9 +20,12 @@ from ...core.models import AppSetting, Firewall, GroupChange
 from ...integrations.sophos.policy import (
     BLOCK_GROUP, FIXED_SYNC_GROUPS, SYNC_GROUPS_KEY, invalidate_sync_groups, is_sync_group, normalize_group_list,
 )
+from ..notify.outbox import enqueue
+from . import notify as gnotify
 from . import service as svc
 
 router = APIRouter()
+log = logging.getLogger("groupsync")
 
 
 def _allowed(group: str) -> bool:
@@ -77,6 +82,8 @@ def put_groups(request: Request, payload: GroupsIn = Body(...), db: Session = De
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     old = _custom_from_db(db)
+    if new == old:  # C-08: không đổi → không audit, không tin
+        return _groups_out(new)
     row = db.get(AppSetting, SYNC_GROUPS_KEY) or AppSetting(key=SYNC_GROUPS_KEY)
     row.value = json.dumps(new, ensure_ascii=False)
     row.updated_by = p["user"][:120]
@@ -87,6 +94,12 @@ def put_groups(request: Request, payload: GroupsIn = Body(...), db: Session = De
           message=f"thêm {[x for x in new if x not in old]}, bớt {[x for x in old if x not in new]}, danh sách mới {new}"[:500])
     db.commit()
     invalidate_sync_groups()
+    try:  # enqueue tự commit nên phải sau commit chính; lỗi thông báo không làm hỏng thao tác
+        enqueue(db, gnotify.config_msgs(db, actor=p["user"], added=[x for x in new if x not in old],
+                                        removed=[x for x in old if x not in new], groups=new, event_id=uuid.uuid4().hex))
+    except Exception:  # noqa: BLE001
+        db.rollback()
+        log.exception("Không đưa được thông báo đổi danh sách group vào outbox")
     return _groups_out(new)
 
 

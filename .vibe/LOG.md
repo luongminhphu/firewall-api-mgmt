@@ -78,3 +78,4 @@
 - Gate 1: C-01 tag Description bị Rejected (đi ngược yêu cầu); C-02..C-06 Accepted.
 - T-01 backend, T-02 UI (Sonnet). Opus làm T-03 docs / CLAUDE.md.
 - Gate 2: không có Blocker. Opus sửa C-09..C-14.
+- 09/12/2026: T-01, T-02 xong; Gate 2 T-01 PASS WITH CONCERNS (F1–F4 Minor, đã xử lý); T-03 docs/UI/version 2.11.0.
