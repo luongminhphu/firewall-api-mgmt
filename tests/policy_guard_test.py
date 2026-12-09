@@ -115,38 +115,92 @@ try:
 except GroupPolicyError:
     chk("set_group_hosts group khác bị chặn", True)
 
-# ---------------------------------------------- SYNC_GROUPS_ALLOWED (danh sách group được ghi, gắn cứng)
+# ---------------------------------------------- danh sách group đồng bộ do quản trị viên nhập (DB, fail-closed)
+import json  # noqa: E402
+from unittest import mock  # noqa: E402
+
+from app.core.models import AppSetting  # noqa: E402
+
 SYNC = "SYNC TEST GROUP"
-for label, nm in (("OTHER", "OTHER"), ("chuỗi con SCANPORT", "SCANPORT"), ("tên rỗng", ""),
-                  ("khác hoa/thường", "scanport group")):
-    before_req = requests_sent()
+UPD = '<Set operation="update"><IPHostGroup><Name>{}</Name></IPHostGroup></Set>'
+
+
+def set_setting(value):
+    with SessionLocal() as db:
+        if value is None:
+            row = db.get(AppSetting, policy.SYNC_GROUPS_KEY)
+            if row:
+                db.delete(row)
+        else:
+            db.merge(AppSetting(key=policy.SYNC_GROUPS_KEY, value=value if isinstance(value, str) else json.dumps(value)))
+        db.commit()
+    policy.invalidate_sync_groups()
+
+
+def allowed(nm):
     try:
-        cli._post(f'<Set operation="update"><IPHostGroup><Name>{nm}</Name></IPHostGroup></Set>')
-        chk(f"update IPHostGroup {label} bị chặn", False, "lệnh đã được gửi!")
+        check_request(UPD.format(nm))
+        return True
     except PolicyViolation:
-        chk(f"update IPHostGroup {label} bị chặn — không gửi gì", requests_sent() == before_req)
+        return False
 
-try:
-    cli.set_group_hosts(SYNC, [])
-    chk("set_group_hosts group chưa vào danh sách bị chặn", False)
-except GroupPolicyError:
-    chk("set_group_hosts group chưa vào danh sách bị chặn", True)
 
-orig = policy.SYNC_GROUPS_ALLOWED
-policy.SYNC_GROUPS_ALLOWED = (policy.BLOCK_GROUP, SYNC)
+def sent_ok(nm):
+    try:
+        return cli.set_group_hosts(nm, []).ok
+    except GroupPolicyError:
+        return False
+
+
+# 1) có trong DB -> được phép và lệnh tới mock (đặt trước các ca chặn: C-06)
+set_setting([SYNC])
+chk("DB có group: check_request cho phép", allowed(SYNC))
+chk("DB có group: set_group_hosts tới mock", sent_ok(SYNC))
+# 2) tên khác vẫn bị chặn
+for label, nm in (("bí danh hoa/thường", "scanport group"), ("chuỗi con", "SYNC"), ("tên rỗng", ""),
+                  ("OTHER", "OTHER")):
+    before_req = requests_sent()
+    chk(f"update IPHostGroup {label} bị chặn", not allowed(nm))
+    chk(f"update IPHostGroup {label} — không gửi gì", requests_sent() == before_req)
+# 3) xoá khỏi DB -> chặn lại
+set_setting(None)
+chk("xoá khỏi DB: bị chặn", not allowed(SYNC))
+chk("xoá khỏi DB: set_group_hosts bị chặn", not sent_ok(SYNC))
+chk("SCANPORT GROUP luôn được phép", allowed(policy.BLOCK_GROUP))
+# 4) dữ liệu hỏng -> fail-closed
+for label, bad in (("chuỗi", json.dumps("SYNC TEST GROUP X")), ("dict", json.dumps({"a": SYNC})),
+                   ("phần tử có dấu phẩy", json.dumps([SYNC, "A,B"])), ("quá dài", json.dumps(["X" * 51, SYNC])),
+                   ("JSON hỏng", "[not json")):
+    set_setting(bad)
+    chk(f"dữ liệu hỏng ({label}): mọi group khác bị chặn", not allowed(SYNC) and not allowed("SYNC TEST GROUP X"))
+    chk(f"dữ liệu hỏng ({label}): SCANPORT vẫn được phép", allowed(policy.BLOCK_GROUP))
 try:
+    check_request(UPD.format(SYNC))
+except PolicyViolation as exc:
+    chk("thông điệp riêng khi không đọc được danh sách", "không đọc được danh sách group đồng bộ" in str(exc))
+else:
+    chk("thông điệp riêng khi không đọc được danh sách", False, "không bị chặn")
+# 5) hợp lệ, cho phép một lần, rồi DB lỗi -> chặn; SCANPORT vẫn được
+set_setting([SYNC])
+chk("ghi lại hợp lệ: được phép", allowed(SYNC))
+with mock.patch("app.core.db.SessionLocal", side_effect=RuntimeError("db down")):
+    policy.invalidate_sync_groups()
+    chk("DB lỗi: group tuỳ chỉnh bị chặn", not allowed(SYNC))
+    chk("DB lỗi: SCANPORT GROUP vẫn được phép (không chạm DB)", allowed(policy.BLOCK_GROUP))
+# 6) khôi phục
+set_setting(None)
+
+
+def rejects(x):
     try:
-        check_request(f'<Set operation="update"><IPHostGroup><Name>{SYNC}</Name></IPHostGroup></Set>')
-        chk("vá danh sách: check_request cho phép group mới", True)
-    except PolicyViolation as exc:
-        chk("vá danh sách: check_request cho phép group mới", False, str(exc))
-    try:
-        res = cli.set_group_hosts(SYNC, [])
-        chk("vá danh sách: set_group_hosts tới mock", res.ok, res.message)
-    except Exception as exc:  # noqa: BLE001
-        chk("vá danh sách: set_group_hosts tới mock", False, str(exc))
-finally:
-    policy.SYNC_GROUPS_ALLOWED = orig
+        policy.validate_group_name(x)
+        return False
+    except ValueError:
+        return True
+
+
+chk("validate_group_name từ chối bí danh / dấu phẩy / khoảng trắng / ký tự lạ",
+    all(rejects(x) for x in ("Scanport Group", "A,B", "a  b", " a", "<x>", "")))
 
 cli.close()
 print("FAILS:", fails)

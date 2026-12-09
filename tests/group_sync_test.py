@@ -1,5 +1,6 @@
 # Chạy: bash tests/run_e2e.sh tests/group_sync_test.py
 # v2.9 — đồng bộ IP Host Group giữa firewall: xem trước, áp dụng (chỉ thêm), giữ IP đã bỏ chặn, từ chối plan cũ.
+import datetime as dt
 import json
 import os
 import subprocess
@@ -10,7 +11,8 @@ import httpx
 
 sys.path.insert(0, "backend")
 from app.core.db import SessionLocal  # noqa: E402
-from app.core.models import Job  # noqa: E402
+from app.core import hashchain  # noqa: E402
+from app.core.models import GroupChange, Job  # noqa: E402
 from app.core.security import issue_token  # noqa: E402
 from app.integrations.sophos import SophosClient  # noqa: E402
 
@@ -36,20 +38,32 @@ def wait(r):
 
 
 # Mock B (4463): kèm IP private + Network trong SCANPORT GROUP; mock C (4464) sẽ bị tắt sau khi đăng ký
-def seed(port, extra_hosts, extra_members):
+SG = "SYNC TEST GROUP"
+SYNC_IP = "91.240.118.5"
+
+
+def seed(port, extra_hosts, extra_members, sync_members=()):
     st = f"/tmp/mock_gs_{port}.json"
     base = {"hosts": {"SOC_BLOCK_45_155_204_11": {"HostType": "IP", "IPAddress": "45.155.204.11", "Description": ""}},
             "groups": {"SCANPORT GROUP": {"Description": "x", "IPFamily": "IPv4",
                                           "HostList": ["SOC_BLOCK_45_155_204_11", *extra_members]}}}
     base["hosts"].update(extra_hosts)
+    base["groups"][SG] = {"Description": "t", "IPFamily": "IPv4", "HostList": list(sync_members)}
+    base["hosts"].update({n: {"HostType": "IP", "IPAddress": n, "Description": ""} for n in sync_members})
     json.dump(base, open(st, "w"))
     return st
 
 
 states = {4463: seed(4463, {"10.9.9.9": {"HostType": "IP", "IPAddress": "10.9.9.9", "Description": ""},
                             "NET1": {"HostType": "Network", "IPAddress": "198.51.100.0", "Subnet": "255.255.255.0",
-                                     "Description": ""}}, ["10.9.9.9", "NET1"]),
+                                     "Description": ""}}, ["10.9.9.9", "NET1"], [SYNC_IP]),
           4464: seed(4464, {}, [])}
+# Q1: object đặt tên tay trong group bổ sung (không suy được IP từ tên) → preview phải tra địa chỉ trên firewall
+HAND_IP = "185.220.101.9"
+_st = json.load(open(states[4463]))
+_st["hosts"]["WebSrv-Attacker"] = {"HostType": "IP", "IPAddress": HAND_IP, "Description": ""}
+_st["groups"][SG]["HostList"].append("WebSrv-Attacker")
+json.dump(_st, open(states[4463], "w"))
 procs = {p: subprocess.Popen([sys.executable, "mock/mock_sophos.py", "--port", str(p)],
                              env={**os.environ, "MOCK_STATE": st},
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for p, st in states.items()}
@@ -167,7 +181,8 @@ try:
                  c.post("/api/group-sync/apply", json={"preview_id": j5["job_id"]}, headers=HH).status_code]
         chk(f"{perm} → 403 cả 3 API", codes == [403, 403, 403], codes)
     g = c.get("/api/group-sync/groups", headers=H).json()
-    chk("GET groups", g == {"groups": ["SCANPORT GROUP"], "default": "SCANPORT GROUP"}, g)
+    chk("GET groups", g == {"groups": ["SCANPORT GROUP"], "default": "SCANPORT GROUP", "fixed": ["SCANPORT GROUP"],
+                            "custom": []}, g)
 
     # ---- 6) báo cáo không tính IP đồng bộ là lượt chặn mới
     rep = c.get("/api/reports/summary", params={"days": 7}, headers=H).json()
@@ -249,7 +264,6 @@ try:
     j11 = wait(c.post("/api/group-sync/preview", json={"group": "SCANPORT GROUP", "firewall_ids": [A, Bf]}, headers=H))
     chk("preview 11 có plan A", bool(j11["plan"][str(A)]), j11["plan"])
     j12 = wait(c.post("/api/group-sync/preview", json={"group": "SCANPORT GROUP", "firewall_ids": [A, Bf]}, headers=H))
-    import datetime as dt
     mutate(j11["job_id"], lambda jb: setattr(jb, "created_at", dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=20)))
     r = c.post("/api/group-sync/apply", json={"preview_id": j11["job_id"]}, headers=H)
     chk("preview quá 15 phút → 409", r.status_code == 409, r.text)
@@ -268,6 +282,50 @@ try:
              c.post("/api/group-sync/preview", json={"firewall_ids": [A, Bf]}, headers=RV).status_code,
              c.post("/api/group-sync/apply", json={"preview_id": j5["job_id"]}, headers=RV).status_code]
     chk("reviewer → 403 cả 3 API", codes == [403, 403, 403], codes)
+    # ---- 5b) danh sách group do quản trị viên nhập
+    bad = {"dấu phẩy": ["A,B"], "51 ký tự": ["X" * 51], "21 group": [f"G{i}" for i in range(21)],
+           "bí danh": ["Scanport Group"], "ký tự <": ["<x>"], "không phải mảng": "SYNC", "trùng": ["Ab", "aB"]}
+    for label, v in bad.items():
+        r = c.put("/api/group-sync/groups", json={"groups": v}, headers=H)
+        chk(f"PUT groups không hợp lệ ({label}) → 400", r.status_code == 400 or r.status_code == 422, r.text)
+    for perm in ("write", "readonly"):
+        t = c.post("/api/login", json={"user": f"gs.{perm}", "password": {"write": "Gsync2027Write!", "readonly": "Gsync2027Read!"}[perm]}).json()["token"]
+        r = c.put("/api/group-sync/groups", json={"groups": [SG]}, headers={"X-Auth-Token": t})
+        chk(f"PUT groups {perm} → 403", r.status_code == 403, r.text)
+    r = c.put("/api/group-sync/groups", json={"groups": [SG, "SCANPORT GROUP"]}, headers=H)
+    chk("PUT [SYNC TEST GROUP] → GET có (SCANPORT được bỏ qua)",
+        r.status_code == 200 and r.json()["custom"] == [SG] and c.get("/api/group-sync/groups", headers=H).json()["groups"]
+        == ["SCANPORT GROUP", SG], r.text)
+    au = c.get("/api/audit", params={"action": "group_sync_config"}, headers=H).json()["rows"]
+    chk("audit group_sync_config có", any(SG in (x.get("message") or "") for x in au), au)
+    js = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    chk("preview group mới: A thiếu SYNC_IP + IP của object đặt tên tay",
+        js["status"] == "done" and js["plan"][str(A)] == sorted([SYNC_IP, HAND_IP]), js)
+    asy = wait(c.post("/api/group-sync/apply", json={"preview_id": js["job_id"]}, headers=H))
+    with open("/tmp/mock_t.json") as f:
+        a_sync = json.load(f)["groups"][SG]["HostList"]
+    chk("apply group mới: SYNC_IP vào A", asy["status"] == "done" and SYNC_IP in a_sync, asy)
+    with SessionLocal() as db:
+        n_sg = db.query(GroupChange).filter(GroupChange.group_name == SG, GroupChange.source == "group-sync",
+                                            GroupChange.change_type == "add", GroupChange.value == SYNC_IP).count()
+    chk("GroupChange có group_name đúng (SYNC TEST GROUP, group-sync)", n_sg == 1, n_sg)
+    # báo cáo: drift_remove ở group khác không làm IP đang chặn ở SCANPORT thành "Đã gỡ"
+    IPX = "162.142.125.7"
+    wait(c.post("/api/block", json={"firewall_ids": [A], "values": [IPX], "reason": "gs"}, headers=H))
+    with SessionLocal() as db:
+        hashchain.append(db, GroupChange, [GroupChange(
+            ts=dt.datetime.now(dt.timezone.utc), batch_id="gs-other", actor="webadmin", firewall_id=A,
+            firewall_name="GS-4460", group_name=SG, change_type="drift_remove", object_name=IPX, value=IPX,
+            count_before=1, count_after=0, reason="", source="")])
+        db.commit()
+    rep = c.get("/api/reports/summary", params={"days": 7}, headers=H).json()
+    ipx = [i for i in rep["ips"] if i["ip"] == IPX]
+    chk("báo cáo: drift_remove ở group khác không ghi IPX 'Đã gỡ'", ipx and ipx[0]["status"] == "Đang chặn", ipx)
+    r = c.put("/api/group-sync/groups", json={"groups": []}, headers=H)
+    chk("PUT [] OK", r.status_code == 200 and r.json()["custom"] == [], r.text)
+    r = c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H)
+    chk("sau khi bỏ group → preview 403", r.status_code == 403, r.text)
+
 finally:
     for p in procs.values():
         p.terminate()

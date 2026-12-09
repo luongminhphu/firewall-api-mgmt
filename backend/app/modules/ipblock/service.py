@@ -129,7 +129,8 @@ def _host_value(h: dict) -> str:
 # -------------------------------------------------------------------- block
 def _block_fail(db: Session, fw: Firewall, entries: list[dict], msg: str, code: str, *, group: str,
                 reason: str, source: str, actor: str, client_ip: str) -> dict:
-    mark_status(db, fw, "error", msg)
+    if group == BLOCK_GROUP:  # group đồng bộ khác lỗi không làm firewall hiện "lỗi"
+        mark_status(db, fw, "error", msg)
     for e in entries:
         audit(db, action="block", fw=fw, target=e["value"], result="error", message=msg, code=code,
               group=group, reason=reason, source=source, actor=actor, client_ip=client_ip)
@@ -263,7 +264,8 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
             reason=reason, source=source, actor=actor, client_ip=client_ip,
         )
     ok_rows = [r for r in rows if r["result"] in ("added", "existed", "dry-run")]
-    mark_status(db, fw, "ok" if ok_rows else "error", group_result.get("message") or "")
+    if group == BLOCK_GROUP:
+        mark_status(db, fw, "ok" if ok_rows else "error", group_result.get("message") or "")
     db.commit()
 
     # Payload IPHostGroup (dự kiến khi chạy thử / đã gửi khi chạy thật) để người trực đối chiếu

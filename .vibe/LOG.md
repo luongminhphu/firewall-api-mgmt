@@ -72,3 +72,9 @@
 - Gate 2 vòng 2: chỉ có Minor. Opus sửa C-19, C-20, C-22, C-23 và thêm test C-20.
 - Docs README, §32, phiên bản 2.9.0 (Opus).
 - Kiểm chứng: `run_all.sh` 0 bộ lỗi; `group_sync_test` pass trên SQLite + PostgreSQL; chạy lại `group_sync` / `ui_smoke` sau sửa cuối: FAILS 0.
+
+## 2026-12-09: Group đồng bộ do admin nhập (v2.10.0)
+- Người dùng nới quy tắc gắn cứng. Archive §32 vào `.vibe/archive/2026-12-09-groupsync/`.
+- Gate 1: C-01 tag Description bị Rejected (đi ngược yêu cầu); C-02..C-06 Accepted.
+- T-01 backend, T-02 UI (Sonnet). Opus làm T-03 docs / CLAUDE.md.
+- Gate 2: không có Blocker. Opus sửa C-09..C-14.
