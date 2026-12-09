@@ -224,6 +224,15 @@ const confirmOk = async (page) => {
     chk("VPN: lịch sử + kiểm tra chuỗi băm", (await page.textContent("#vh-verify-msg")).includes("Toàn vẹn"));
     await page.click('#v-view [data-view="rules"]');
 
+    // Đồng bộ group: admin thấy tab, mở được, có nút Xem trước; Áp dụng tắt tới khi có bản xem trước
+    await page.goto(B + "/#groupsync");
+    await page.reload();
+    await page.waitForSelector("#panel-groupsync.is-active");
+    await page.waitForFunction(() => document.querySelectorAll("#gs-group option").length > 0);
+    chk("Đồng bộ group: tab hiện với admin, có chọn group + nút Xem trước, Áp dụng đang tắt",
+      await visible(page, "#tab-groupsync") && await visible(page, "#gs-preview") && await page.isDisabled("#gs-apply")
+      && (await page.textContent("#gs-group")).includes("SCANPORT GROUP"));
+
     // License: tab, bảng hoặc trạng thái rỗng, form cài đặt License + Kênh thông báo
     await tab(page, "licenses");
     await page.waitForSelector("#panel-licenses.is-active");
@@ -941,6 +950,7 @@ const confirmOk = async (page) => {
       await p2.waitForSelector("#panel-vpn.is-active");
       chk("viewer xem được tab VPN nhưng không có nút Đồng bộ", !(await visible(p2, "#v-sync")));
       chk("viewer không thấy tab Cài đặt", !(await visible(p2, "#tab-settings")));
+      chk("viewer không thấy tab Đồng bộ group", !(await visible(p2, "#tab-groupsync")));
       await tab(p2, "reports");
       await p2.waitForSelector("#rp-cards .status-card");
       chk("viewer xem được Báo cáo nhưng không có form gửi email", !(await visible(p2, "#rp-mail")));
@@ -985,7 +995,7 @@ const confirmOk = async (page) => {
       const { ctx: c3, page: p3, errors: e3 } = await newPage(browser, { tok: admin, viewport: { width: 390, height: 844 } });
       await p3.goto(B + "/");
       await p3.waitForSelector("#app:not(.hidden)");
-      for (const t of ["overview", "block", "groups", "firewalls", "changes", "audit", "reports", "vpn", "review", "autoblock", "settings", "users"]) {
+      for (const t of ["overview", "block", "groups", "firewalls", "changes", "audit", "reports", "vpn", "review", "autoblock", "groupsync", "settings", "users"]) {
         await tab(p3, t);
         await p3.waitForTimeout(250);
         const overflow = await p3.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);

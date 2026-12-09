@@ -12,6 +12,7 @@ import { loadChanges } from "./pages/changes.js";
 import { loadOverview } from "./pages/overview.js";
 import { loadFirewalls } from "./pages/firewalls.js";
 import { loadGroupsForSelectedFw } from "./pages/groups.js";
+import { loadGroupSync } from "./pages/groupsync.js";
 import { loadUsers } from "./pages/users.js";
 import { loadReports } from "./pages/reports.js";
 import { loadReview } from "./pages/review.js";
@@ -56,6 +57,7 @@ async function boot() {
   }
   $("#a-export").href = `${API}/api/audit.csv?token=${encodeURIComponent(state.token)}`;
   applyRole();
+  $("#tab-groupsync").classList.toggle("hidden", !can("admin"));
   $("#tab-users").classList.toggle("hidden", !can("admin"));
   $("#tab-settings").classList.toggle("hidden", !can("admin"));
   $("#my-pass-btn").classList.toggle("hidden", !state.config.can_change_password);
@@ -152,6 +154,7 @@ initRouter((tab, params) => {
   if (tab === "audit") loadAudit(params);
   if (tab === "changes") loadChanges(params);
   if (tab === "groups") loadGroupsForSelectedFw(params);
+  if (tab === "groupsync") loadGroupSync();
   if (tab === "users") loadUsers();
   if (tab === "vpn") loadVpn(params);
   if (tab === "licenses") loadLicenses(params);

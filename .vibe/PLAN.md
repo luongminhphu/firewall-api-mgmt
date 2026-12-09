@@ -1,118 +1,68 @@
 # Mục tiêu
-Quản trị viên thấy trên một trang mọi license / subscription của firewall Sophos và WatchGuard, kèm ngày hết hạn và số ngày còn lại.
-Dữ liệu đọc định kỳ từ cloud của hãng, **chỉ đọc**. App tự nhắc gia hạn theo các mốc qua Email, Microsoft Teams (webhook Workflows)
-và Discord (webhook). Yêu cầu của người dùng ngày 01/12/2026.
+Quản trị viên chọn một IP Host Group trong danh sách gắn cứng (mặc định `SCANPORT GROUP`) và các firewall cần so khớp.
+App đọc group trên từng firewall, hiển thị bảng chênh lệch, rồi chờ quản trị viên bấm "Áp dụng".
+Khi áp dụng, app bổ sung IP còn thiếu để group trên mọi firewall chứa hợp của các IP hợp lệ. Mọi thay đổi có audit và nhật ký thay đổi (chuỗi băm).
 
 # Ngoài phạm vi
-- Gia hạn, kích hoạt hay mua license (app chỉ đọc và nhắc).
-- Đọc license qua XML API của firewall: SFOS 21.5/22.0 không có entity license, nên **không đổi `policy.py`**.
-- Ghép license với dòng `Firewall` trong app: license định danh theo serial của cloud, firewall trong app không có cột serial.
-- Partner / MSP nhiều tenant ở Sophos Central (chỉ hỗ trợ credential cấp tenant, header `X-Tenant-ID`).
-- Lịch sử thay đổi license và chuỗi băm cho license (không phải bằng chứng kiểm soát).
+- Xoá thành viên (không đồng bộ "gương"). Tạo group mới trên firewall. Đồng bộ IPv6 / Network / IP Range / FQDN.
+- Lịch đồng bộ tự động (chỉ chạy tay: xem trước rồi duyệt).
+- Bỏ chặn trên group khác SCANPORT (`unblock` giữ nguyên chỉ SCANPORT).
 
 # Ràng buộc & quyết định
-- D1 **Nguồn Sophos**: Sophos Central Licensing API.
-  - Token: `POST {id}/api/v2/oauth2/token` với client_credentials, `scope=token`.
-  - Xác định tenant: `GET {api}/whoami/v1` trả `id`. Nếu `idType` ≠ `tenant` thì báo lỗi rõ ràng.
-  - Đọc license: `GET {api}/licenses/v1/licenses/firewalls?page=N&pageSize=100&pageTotal=true`, header `X-Tenant-ID`.
-  - Host cố định: `id.sophos.com`, `api.central.sophos.com`. Hai URL này đổi được bằng env **chỉ để test**.
-  - Không đi theo `apiHosts.dataRegion` do API trả về, để chống SSRF.
-- D2 **Nguồn WatchGuard**: WatchGuard Cloud API.
-  - Token: `POST {base}/oauth/token` với Basic `AccessID:Password`, `grant_type=client_credentials&scope=api-access`.
-  - Đọc license: `GET {base}/rest/platform/allocation/v2/{accountId}/assets/summary/firebox?allocationStatus=allocated&offset&limit`, header `WatchGuard-API-Key`.
-  - Trường dùng: `serialOrLicense`, `friendlyName`, `modelName`, `licenseExpiryDate`.
-  - `base` phải khớp `^https://api\.[a-z0-9-]+\.cloud\.watchguard\.com$`. Test nới bằng env `NOTIFY_ALLOW_HTTP_LOCAL=1`, chỉ cho `http://127.0.0.1` / `localhost`.
-  - **Rủi ro**: tài liệu gọi endpoint này là "Inventory Summary for a Service Provider". Chưa xác minh tài khoản Subscriber có gọi được không.
-- D3 **Nhập tay** license (vendor, thiết bị, serial, gói, ngày hết hạn, ghi chú), với `source=manual`.
-  - Đây là đường dự phòng khi WatchGuard Cloud không trả dữ liệu, và cho thiết bị chưa đăng ký cloud.
-  - Đồng bộ cloud không bao giờ xoá hoặc ghi đè dòng manual.
-- D4 **Bảng mới `firewall_license`** (tự tạo khi khởi động, chạy được trên SQLite và PostgreSQL).
-  - Cột: `id`, `vendor` (sophos/watchguard), `source` (central/wgcloud/manual), `serial`, `device_name`, `model`, `license_key` (id license từ API, hoặc `product` khi không có), `product`, `license_type` (term/trial/usage/perpetual/""), `start_date`, `end_date` (ISO, null nếu vĩnh viễn), `perpetual`, `note`, `last_seen_at`, `synced_at`.
-  - UNIQUE `(source, serial, license_key)`.
-  - Sau một lần đồng bộ **thành công trọn vẹn** của một nguồn, xoá các dòng của nguồn đó không còn xuất hiện. Đồng bộ lỗi hoặc dở dang thì không xoá.
-- D5 **Cấu hình** `AppSetting "license.settings"`.
-  - Nội dung: `enabled`, `reminder_days` (mặc định 60/30/14/7/1), `expired_weekly` (true), `emails` (rỗng thì dùng `infra_emails` của notify), `channels` {`email`, `teams`, `discord`}.
-  - Credential Sophos: `sophos.client_id`, `sophos.client_secret_enc`.
-  - Credential WatchGuard: `watchguard.base_url`, `account_id`, `access_id`, `password_enc`, `api_key_enc`.
-  - Mọi bí mật mã hoá AES-256-GCM. API GET chỉ trả `has_*: bool`, không bao giờ trả giá trị (Quy tắc 5).
-- D6 **Kênh chat dùng chung** `AppSetting "notify.chat"`: `teams_url_enc`, `discord_url_enc`.
-  - URL Teams: `https://…`, dùng lại `valid_reply_url` của autoblock.
-  - URL Discord: `https://discord.com/api/webhooks/…` hoặc `discordapp.com`; http chỉ cho localhost khi test.
-  - Có nút "Gửi thử" cho từng kênh.
-  - Payload Teams theo mẫu `autoblock/reply.py` (message + Adaptive Card); Discord gửi `{"content": text}` (≤ 2000 ký tự).
-- D7 **Outbox thêm cột `channel`** (`email` mặc định / `teams` / `discord`).
-  - `deliver` gửi theo kênh. Thư email vẫn nằm chờ khi SMTP tắt, nhưng thư teams/discord vẫn gửi.
-  - Dùng lại dedupe, lùi dần, khoá `outbox-deliver` và danh sách outbox ở giao diện.
-  - Lý do: không viết hàng đợi thứ hai; tránh gửi trùng khi chạy nhiều pod.
-- D8 **Kế hoạch nhắc** là hàm thuần `license/planner.py`, chạy trong `notify.run_cycle` như một bước riêng.
-  - Gom theo (thiết bị, ngày hết hạn): một tin liệt kê các gói hết hạn cùng ngày.
-  - Mốc nhắc dùng `bucket()` của notify.
-  - Khoá dedupe: `lic:{vendor}:{serial}:{end_date}:{bucket}:{channel}`.
-  - Đã hết hạn: nhắc mỗi tuần, khoá `lic_expired:{vendor}:{serial}:{end_date}:{năm-Wtuần}:{channel}`, cho tới khi ngày hạn đổi (đã gia hạn) hoặc dòng bị xoá.
-  - Bỏ qua license vĩnh viễn hoặc không có `end_date`. Đã gia hạn thì cloud trả ngày mới, hoặc người dùng sửa ngày ở dòng manual, nên khoá dedupe đổi theo.
-- D9 **Job đồng bộ** `jobs.every("license-sync", LICENSE_SYNC_HOURS*3600)`, mặc định 12 giờ (0 = tắt), mỗi vòng một pod.
-  - Có nút "Đồng bộ ngay" cho quản trị viên.
-  - Lưu trạng thái từng nguồn (`last_ok_at`, `last_error`, `count`) trong `AppSetting "license.state"`.
-  - Lỗi từ cloud được rút gọn (mã HTTP + `error` ngắn), không ghi token hay header vào log.
-- D10 **Quyền**:
-  - `GET /api/licenses`: Readonly / Write / Quản trị viên. Vai trò Rà soát không được xem.
-  - Sửa cấu hình, nhập / sửa / xoá tay, đồng bộ, gửi thử: chỉ Quản trị viên.
-  - Mọi thao tác ghi đều `audit()`.
-- D11 **Giao diện**:
-  - Tab mới `#licenses` "License": bảng Hãng · Thiết bị · Serial · Gói · Hết hạn · Còn (ngày) · Nguồn. Chip trạng thái: còn hạn / sắp hết hạn (≤ mốc lớn nhất) / đã hết hạn / vĩnh viễn.
-  - Lọc theo hãng / trạng thái; deep link `#licenses?q=`.
-  - Phần cấu hình nằm trong Cài đặt: thẻ "License", và thẻ "Kênh thông báo" (Teams / Discord).
-  - Trang Tổng quan thêm thẻ "License sắp hết hạn (≤ 30 ngày)".
-- D12 **Mock**: thêm route Sophos Central (token / whoami / licenses), WatchGuard Cloud (token / summary) và sink webhook Discord vào `mock/mock_graph.py`. Mock này đã chạy trong `run_e2e.sh`, nên không cần thêm tiến trình.
-- D13 **Contract**: cố ý thêm các API mới, ghi lại snapshot (`CONTRACT_RECORD=1`). Danh sách API mới:
-  - `GET /api/licenses`, `POST /api/licenses` (tay), `PUT/DELETE /api/licenses/{id}` (chỉ dòng manual), `POST /api/licenses/sync`;
-  - `GET/PUT /api/settings/license`;
-  - `GET/PUT /api/notify/chat`, `POST /api/notify/chat/test`.
-- D14 **Mạng production** cần mở egress tới `id.sophos.com`, `api.central.sophos.com`, `api.<region>.cloud.watchguard.com`, `discord.com` và host Teams Workflows (`*.logic.azure.com` / `*.powerplatform.com`).
-
-- D15 Gate 1 đã xử lý: các bổ sung bắt buộc ở CHALLENGES C-01…C-09 (ưu tiên hơn D1–D14 khi khác nhau).
+- D1: `policy.py` thêm `SYNC_GROUPS_ALLOWED: Final[tuple[str, ...]] = (BLOCK_GROUP,)`.
+  - Muốn thêm group thì phải sửa mã, review, build lại image. Đây là quyết định của chủ sản phẩm (Rule 1 CLAUDE.md, trả lời ngày 2026-12-09: "Ghi, danh sách gắn cứng").
+  - ALLOWLIST `("update","IPHostGroup")` chuyển sang predicate `name in SYNC_GROUPS_ALLOWED`. Predicate phải đọc biến module **lúc gọi** để test có thể vá.
+  - `set_group_hosts` cũng kiểm tra bằng cùng hàm `is_sync_group()`.
+  - Không có API/UI/env nào thêm được tên group.
+  - Người dùng chưa nêu tên group khác, nên bản này chỉ có SCANPORT; tên khác thêm khi người dùng cung cấp.
+- D2: Hợp nhất, chỉ thêm, không bao giờ xoá.
+  - Giá trị đồng bộ: IPv4 đơn (`/32`) qua `parse.classify` (safe-list, IP private / nội bộ, whitelist).
+  - IP bị loại → "bỏ qua" kèm lý do. Thành viên Network / Range / IPv6 / không xác định giá trị → "bỏ qua: không hỗ trợ".
+  - Whitelist **không** có ghi đè trong đồng bộ.
+- D3: Xem trước là job (`jobs.submit`, kind `group_sync_preview`).
+  - Đọc **trực tiếp** group trên từng firewall: `get_group` + `resolve_hosts` (có cache khi group = SCANPORT).
+  - Firewall đọc lỗi, chưa có group, hoặc group không phải IPv4 thì không góp vào hợp và không phải đích. Khi đó preview gắn cờ `incomplete`.
+  - Kết quả lưu trong `Job.result_json`. Mỗi firewall có: `members` (số), `missing` (IP cần thêm), `skipped` (giá trị + lý do), `sources` (IP ← firewall nào có).
+- D4: Áp dụng: `POST /api/group-sync/apply {preview_id, firewall_ids?}`.
+  - Server lấy plan **từ job xem trước đã lưu**, không nhận danh sách IP từ client. Job phải đúng kind, `done`, tạo ≤ 15 phút.
+  - `classify` lại từng IP (ranh giới tin cậy).
+  - Mỗi firewall chạy dưới `fw_lock`, đọc lại group live và chỉ thêm IP **vẫn còn thiếu**. Dùng lại đường chặn hiện có (`_block_locked` thêm tham số `group`: tạo object tên = IP, xử lý 502/503, ghi `set_group_hosts` một lần, `changelog.record`, audit).
+  - Tối đa 500 IP mỗi firewall mỗi lần; phần còn lại báo "còn N, chạy lại xem trước".
+- D5: Nhật ký.
+  - `GroupChange` change_type `add`, source `sync`, reason "Đồng bộ group từ <fw nguồn>".
+  - Audit action `block` (giữ nguyên trong `_block_locked`) với source `sync`, cộng một audit `group_sync` cho mỗi lượt áp dụng.
+  - Sau khi áp dụng SCANPORT: `_after_write` làm mới cache.
+- D6: Quyền: cả 3 API chỉ dành cho **Quản trị viên** (`role_at_least("admin")`), kiểm tra ở mỗi request.
+- D7: API mới: `GET /api/group-sync/groups`, `POST /api/group-sync/preview`, `POST /api/group-sync/apply`; kết quả xem qua `/api/jobs/{id}`. Ghi lại contract snapshot (cố ý thêm API).
+- D9: Sau Gate 1, xem `CHALLENGES.md` C-01..C-11.
+  - Không thêm lại IP đã bỏ chặn trên firewall đích.
+  - Apply bị từ chối nếu có bỏ chặn sau preview.
+  - Source `group-sync`, báo cáo loại khỏi thống kê chặn mới.
+  - Preview chỉ dùng cache + suy từ tên.
+- D8: Trang "Đồng bộ group" (admin) trong nhóm nav Vận hành, deep link `#/group-sync`. Phiên bản 2.9.0.
 
 # Tiêu chí hoàn thành (kiểm chứng được)
-- [ ] `bash tests/run_e2e.sh tests/license_test.py` PASS, gồm:
-  - đồng bộ Sophos qua mock (2 trang, nhiều license mỗi thiết bị, base perpetual);
-  - đồng bộ WatchGuard qua mock;
-  - nguồn lỗi 401 → state có lỗi, dữ liệu cũ còn nguyên;
-  - dòng manual không bị đồng bộ xoá;
-  - planner theo mốc (hàm thuần) + dedupe khi chạy 2 lần;
-  - tin Teams / Discord tới sink, email tới mock SMTP;
-  - SMTP tắt vẫn gửi chat;
-  - bí mật không xuất hiện trong GET / log;
-  - RBAC: viewer GET OK, viewer PUT 403, reviewer GET 403;
-  - URL Discord / WatchGuard sai host → 400.
-- [ ] `policy_guard_test.py`, `contract_test.py` (sau khi ghi snapshot có chủ đích), `notify_test.py`, `alerts_test.py`, `db_migrate_test.py` PASS.
-- [ ] `ui_smoke_test.py` PASS và có tab License.
-- [ ] `bash tests/run_all.sh` sạch. `license_test`, `notify_test`, `db_migrate` PASS trên PostgreSQL.
-- [ ] `git diff backend/app/integrations/sophos/policy.py` rỗng.
+- [ ] `bash tests/run_e2e.sh tests/policy_guard_test.py` pass.
+  - Có ca update group ngoài `SYNC_GROUPS_ALLOWED` bị chặn.
+  - Có ca update group được vá vào danh sách thì qua.
+  - `set_group_hosts` từ chối group lạ.
+- [ ] `bash tests/run_e2e.sh tests/group_sync_test.py` pass. Dùng 2 mock Sophos với state khác nhau. Các ca:
+  - preview đúng hợp / thiếu / bỏ qua;
+  - apply thêm đúng, không xoá;
+  - IP private / safe / whitelist không được thêm;
+  - firewall lỗi được báo riêng;
+  - apply lần 2 không thêm gì;
+  - non-admin bị 403;
+  - preview_id sai kind / quá hạn bị từ chối;
+  - có `GroupChange` source sync;
+  - chuỗi băm hợp lệ.
+- [ ] `contract_test.py`, `ui_smoke`, `bash tests/run_all.sh` pass.
 
 # Task
 | ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
 |----|-------|-----------|--------|------------|
-| T-01 | Model `FirewallLicense` + cột `EmailOutbox.channel` + `notify/chat.py` (cấu hình mã hoá, gửi Teams/Discord, test URL) + `deliver` theo kênh + API `/api/notify/chat*` + route sink Discord trong mock | — | Cao (models, outbox, bí mật) | done |
-| T-02 | `modules/license/`: client Sophos Central + WatchGuard Cloud (httpx, timeout, phân trang, chuẩn hoá), `settings.py` (mã hoá, kiểm URL), `service.sync_all` (upsert / xoá theo nguồn, state), job, API licenses + settings; route mock Central/WG | T-01 | Cao (bí mật, egress ra ngoài) | done |
-| T-03 | `license/planner.py` (hàm thuần) + bước `license` trong `notify.run_cycle` + `tests/license_test.py` đầy đủ | T-02 | TB | done |
-| T-04 | Frontend: trang `#licenses`, thẻ Cài đặt License + Kênh thông báo, thẻ Tổng quan; ui_smoke | T-02 | Thấp | done |
-| T-05 | Contract snapshot, README, `docs/architecture.md` §31, `roadmap-infra` F6, phiên bản 2.7.0 | T-03, T-04 | Thấp | done |
-
-# Bổ sung 2.8.0 (01/12/2026): nhóm theo serial + chọn thiết bị nhận cảnh báo
-Yêu cầu của người dùng: mục License phân nhóm theo serial number, và chỉ gửi cảnh báo cho một số nhóm được chọn; các nhóm còn lại không gửi.
-- D16: Lưu danh sách tắt nhắc `muted_serials` (so khớp không phân biệt hoa thường) trong `license.settings`.
-  - Thiết bị mới mặc định **được nhắc**, để không bỏ sót im lặng.
-  - Người dùng chọn chỉ nhắc một số thiết bị bằng cách tắt nhắc các thiết bị còn lại; có thêm nút "Tắt tất cả / Bật tất cả".
-- D17: API mới `PUT /api/licenses/alerts` (chỉ admin) nhận `{"serials": [...], "alert": bool}`, có audit.
-  - `GET /api/licenses` thêm `alert: bool` cho mỗi dòng.
-  - Ghi lại contract snapshot có chủ đích.
-- D18: Planner bỏ qua mọi dòng thuộc serial đang tắt nhắc, áp dụng cho cả email và chat.
-- D19: Tab License hiển thị theo nhóm serial.
-  - Mỗi nhóm có một hàng đầu nhóm: thiết bị, model, serial, số gói, trạng thái xấu nhất, hạn gần nhất còn hiệu lực, công tắc "Nhắc" (chỉ admin).
-  - Các gói nằm bên dưới, thu gọn được.
-  - Phân trang theo nhóm.
-  - Bộ lọc: "Nhắc: tất cả / đang nhắc / đã tắt".
-
-| ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
-|----|-------|-----------|--------|------------|
-| T-06 | Backend D16–D18, frontend D19, test, contract, tài liệu, phiên bản 2.8.0 | — | TB | done |
+| T-01 | policy.py `SYNC_GROUPS_ALLOWED` + predicate + `set_group_hosts`; `_block_locked`/`_link_to_group` nhận `group`; test policy_guard | — | Cao | done |
+| T-02 | Module `modules/groupsync/` (preview + apply + router), mock Sophos thứ 2, `tests/group_sync_test.py`, contract | T-01 | Cao | done |
+| T-03 | Trang frontend "Đồng bộ group" + nav + ui_smoke | T-02 | TB | done |
+| T-04 | Docs (architecture §32, README), version 2.9.0 | T-03 | Thấp | done |
+| T-05 | Sửa sau Gate 2 (C-12..C-18) | T-02 | Cao | done |

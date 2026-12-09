@@ -12,6 +12,7 @@ from app.integrations.sophos import SophosClient  # noqa: E402
 from app.integrations.sophos.policy import (  # noqa: E402
     GroupPolicyError, PolicyViolation, check_request,
 )
+from app.integrations.sophos import policy  # noqa: E402
 
 init_db()
 mk = httpx.Client(base_url="https://127.0.0.1:4460", verify=False, timeout=10)
@@ -113,6 +114,39 @@ try:
     chk("set_group_hosts group khác bị chặn", False)
 except GroupPolicyError:
     chk("set_group_hosts group khác bị chặn", True)
+
+# ---------------------------------------------- SYNC_GROUPS_ALLOWED (danh sách group được ghi, gắn cứng)
+SYNC = "SYNC TEST GROUP"
+for label, nm in (("OTHER", "OTHER"), ("chuỗi con SCANPORT", "SCANPORT"), ("tên rỗng", ""),
+                  ("khác hoa/thường", "scanport group")):
+    before_req = requests_sent()
+    try:
+        cli._post(f'<Set operation="update"><IPHostGroup><Name>{nm}</Name></IPHostGroup></Set>')
+        chk(f"update IPHostGroup {label} bị chặn", False, "lệnh đã được gửi!")
+    except PolicyViolation:
+        chk(f"update IPHostGroup {label} bị chặn — không gửi gì", requests_sent() == before_req)
+
+try:
+    cli.set_group_hosts(SYNC, [])
+    chk("set_group_hosts group chưa vào danh sách bị chặn", False)
+except GroupPolicyError:
+    chk("set_group_hosts group chưa vào danh sách bị chặn", True)
+
+orig = policy.SYNC_GROUPS_ALLOWED
+policy.SYNC_GROUPS_ALLOWED = (policy.BLOCK_GROUP, SYNC)
+try:
+    try:
+        check_request(f'<Set operation="update"><IPHostGroup><Name>{SYNC}</Name></IPHostGroup></Set>')
+        chk("vá danh sách: check_request cho phép group mới", True)
+    except PolicyViolation as exc:
+        chk("vá danh sách: check_request cho phép group mới", False, str(exc))
+    try:
+        res = cli.set_group_hosts(SYNC, [])
+        chk("vá danh sách: set_group_hosts tới mock", res.ok, res.message)
+    except Exception as exc:  # noqa: BLE001
+        chk("vá danh sách: set_group_hosts tới mock", False, str(exc))
+finally:
+    policy.SYNC_GROUPS_ALLOWED = orig
 
 cli.close()
 print("FAILS:", fails)

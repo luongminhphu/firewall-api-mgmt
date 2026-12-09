@@ -43,6 +43,7 @@ def _load() -> dict:
             # Các group khác: app KHÔNG được đọc/sửa
             "SOC_BLOCKED_IPS": {"Description": "Nhom IP bi chan boi SOC", "IPFamily": "IPv4",
                                 "HostList": ["PARTNER_VPN_GW"]},
+            "SYNC TEST GROUP": {"Description": "Test dong bo", "IPFamily": "IPv4", "HostList": []},
             "SOC_BLOCKED_IPV6": {"Description": "Nhom IPv6", "IPFamily": "IPv6", "HostList": []},
             "SOC_BLOCKED_IPS_HANOI": {"Description": "Chi nhanh Ha Noi", "IPFamily": "IPv4",
                                       "HostList": []},

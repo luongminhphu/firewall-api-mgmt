@@ -30,6 +30,7 @@ from .modules.autoblock import service as autoblock_service
 from .modules.autoblock.router import router as autoblock_router
 from .modules.branding.router import router as branding_router
 from .modules.firewalls.router import router as firewalls_router
+from .modules.groupsync.router import router as groupsync_router
 from .modules.ipblock import group_cache as gc
 from .modules.ipblock.changes_router import router as changes_router
 from .modules.ipblock.router import router as ipblock_router
@@ -110,7 +111,7 @@ app_logging.install(app)
 
 for _router in (auth_router, firewalls_router, users_router, ipblock_router, changes_router, audit_router,
                 branding_router, vpn_router, notify_router, review_router, autoblock_router,
-                reports_router, license_router):
+                reports_router, license_router, groupsync_router):
     app.include_router(_router)
 
 

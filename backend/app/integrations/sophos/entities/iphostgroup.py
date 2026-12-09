@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..client import OpResult, SophosError
-from ..policy import BLOCK_GROUP, GroupPolicyError
+from ..policy import BLOCK_GROUP, GroupPolicyError, is_sync_group
 from ..xmlutil import _as_list, _esc, build_iphostgroup_xml
 
 
@@ -58,8 +58,8 @@ class IPHostGroupMixin:
 
         Giữ nguyên Description và IPFamily hiện có của group để không làm thay đổi cấu hình ngoài ý muốn.
         """
-        if name != BLOCK_GROUP:  # phòng thủ nhiều lớp — không phụ thuộc lớp API
-            raise GroupPolicyError(f"Chỉ được cập nhật IP Host Group '{BLOCK_GROUP}'")
+        if not is_sync_group(name):  # phòng thủ nhiều lớp — không phụ thuộc lớp API
+            raise GroupPolicyError(f"Group '{(name or '')[:80]}' không nằm trong danh sách được phép ghi")
         body = build_iphostgroup_xml(name, hosts, description, ip_family)
         data = self._post(f'<Set operation="update">{body}</Set>')
         return self._entity_status(data, "IPHostGroup")

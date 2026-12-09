@@ -38,6 +38,7 @@ Phiên bản: **v2.2.0** · Thiết kế chi tiết: [`docs/architecture.md`](do
 | **Chặn nhanh** | Bóc IPv4/CIDR từ chat Teams, kể cả dạng làm mờ (`1.2.3[.]4`, `1.2.3(.)4`, `1.2.3[dot]4`), từ CSV/TXT kéo-thả hoặc nhập tay. Chặn trên nhiều firewall cùng lúc · chạy thử (dry-run) và xem trước XML · safe-list và chặn IP private để tránh tự khóa · tối đa 500 IP/lần |
 | **Không lỗi 504** | Mỗi firewall chỉ cần 3 lệnh trên 1 kết nối HTTPS (gộp lệnh tạo IP Host), các firewall chạy song song. Quá `JOB_SYNC_WAIT` giây thì chuyển sang công việc nền; giao diện hiện tiến độ từng firewall |
 | **IP Host Group** | Xem thành viên `SCANPORT GROUP` ngay từ cache PostgreSQL · quét lại nền · bỏ chặn, xóa IP Host do app tạo |
+| **Đồng bộ group** | Quản trị viên so khớp một IP Host Group (mặc định `SCANPORT GROUP`, danh sách gắn cứng trong mã) giữa các firewall: xem trước chênh lệch từng firewall rồi bấm *Áp dụng*. Chỉ thêm IP còn thiếu, không bao giờ xoá; bỏ qua IP private / safe-list / whitelist, Network / Range / IPv6 và IP đã bị bỏ chặn (qua app hoặc trên WebAdmin) · có audit và lịch sử thay đổi |
 | **Lịch sử thay đổi** | Ghi từng IP thêm/bớt: ai, lúc nào, lý do/ticket, số object trước → sau · **phát hiện sửa trực tiếp trên WebAdmin** · chuỗi băm SHA-256 · xuất CSV |
 
 ### Tự động chặn từ group chat Teams
@@ -574,6 +575,10 @@ Xem và tìm thành viên `SCANPORT GROUP` trên từng firewall. Dữ liệu l�
 lần quét gần nhất và trạng thái. **Quét lại** đọc trực tiếp từ firewall. Tick IP rồi **Bỏ chặn**; có tùy chọn xóa luôn
 IP Host do app tạo.
 
+### 6.3a Đồng bộ group (quản trị viên)
+
+Chọn group và ít nhất 2 firewall rồi bấm **Xem trước**: app đọc group trên từng firewall (chỉ đọc) và hiện bảng *thành viên · cần thêm · giữ lại · bỏ qua*. *Giữ lại* là IP đã bị bỏ chặn trên một firewall tham gia (qua app, hoặc bị gỡ trên WebAdmin) — app không tự chặn lại. Bấm **Áp dụng** trong 15 phút để thêm IP còn thiếu; app đọc lại group, phát hiện thay đổi ngoài app và lọc lại trước khi ghi. Nếu có lệnh bỏ chặn sau khi xem trước, app từ chối và yêu cầu xem trước lại. Tối đa 500 IP mỗi firewall mỗi lần. Firewall lỗi / chưa có group không tham gia và được báo riêng.
+
 ### 6.4 Firewall
 
 Thêm / sửa / xóa firewall (quản trị viên). **Kiểm tra** thử đăng nhập API và kiểm tra `SCANPORT GROUP`. Mật khẩu được mã hóa
@@ -691,7 +696,7 @@ Thay đổi có hiệu lực ngay ở request kế tiếp. Logo nay ở *Cài đ
 | Chặn, bỏ chặn, quét lại, đồng bộ VPN | — | — | ✓ | ✓ |
 | Tự động chặn: Approve, từ chối, gỡ chặn, **tắt** khẩn cấp · **gửi email báo cáo** | — | — | ✓ | ✓ |
 | Tự động chặn: **Approve IP thuộc whitelist**, bật lại công tắc, mở lại sau khi ngắt ngưỡng, tự chặn cả ngày hôm nay | — | — | — | ✓ |
-| Firewall, người dùng, logo, toàn bộ Cài đặt, mở/đóng đợt rà soát | — | — | — | ✓ |
+| Firewall, người dùng, logo, toàn bộ Cài đặt, **đồng bộ group**, mở/đóng đợt rà soát | — | — | — | ✓ |
 
 **Đăng nhập & quyền:**
 - Quyền được kiểm tra lại **ở mỗi request**.
@@ -702,7 +707,7 @@ Thay đổi có hiệu lực ngay ở request kế tiếp. Logo nay ở *Cài đ
 
 **Phía firewall:**
 - `SCANPORT GROUP` **gắn cứng trong mã nguồn**.
-- `policy.py` phân tích mọi lệnh XML; chỉ cho tạo IP Host, ghi `SCANPORT GROUP`, xóa IP Host do app tạo, và `Get` dữ liệu VPN.
+- `policy.py` phân tích mọi lệnh XML; chỉ cho tạo IP Host, ghi HostList của group trong `SYNC_GROUPS_ALLOWED` (gắn cứng, mặc định chỉ `SCANPORT GROUP`), xóa IP Host do app tạo, và `Get` dữ liệu VPN.
 - Trường mật khẩu, hash, khóa IPsec trong phản hồi của firewall bị lọc bỏ trước khi lưu hay ghi log.
 
 **Tự động chặn:**
@@ -760,7 +765,7 @@ python -m uvicorn app.main:app --app-dir backend --port 8080
 
 API docs có ở `http://localhost:8080/api/docs`.
 
-**Kiểm thử hồi quy:** 36 bộ, chạy được trên SQLite và PostgreSQL.
+**Kiểm thử hồi quy:** 37 bộ, chạy được trên SQLite và PostgreSQL.
 
 ```bash
 bash tests/run_all.sh                                # toàn bộ (tự đặt biến môi trường riêng của từng bộ)
@@ -783,6 +788,7 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `license_test.py` | Đồng bộ Sophos Central / WatchGuard Cloud qua mock (phân trang, nhiều license / thiết bị, lỗi 401 giữ dữ liệu cũ, trả rỗng không xoá), dòng nhập tay, kế hoạch nhắc theo mốc + không gửi trùng, digest chat theo ngân sách ký tự, bí mật không lộ ở API / log, phân quyền, URL sai host |
 | `chat_notify_test.py` | Kênh Teams / Discord dùng chung: kiểm URL (SSRF), gửi thử, outbox theo kênh, SMTP tắt vẫn gửi chat, lỗi không lộ URL |
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
+| `group_sync_test.py` | Đồng bộ group giữa 3 mock: xem trước đúng hợp / thiếu / bỏ qua, áp dụng chỉ thêm, không thêm lại IP đã bỏ chặn (qua app, trên WebAdmin, ở firewall khác), whitelist đổi sau xem trước, xem trước quá hạn / bị bỏ chặn chen giữa → 409, group ngoài danh sách → 403 + audit, phân quyền, báo cáo không tính là lượt chặn mới, chuỗi băm |
 | `ui_smoke_test.py` | Playwright trên mọi tab: desktop, điện thoại 390px, tooltip, phân quyền giao diện · Tổng quan: mức nghiêm trọng, thẻ lỗi riêng lẻ, Back, không gọi chồng, Readonly không gọi outbox · link có tham số: áp bộ lọc, 1 request, giá trị xấu, XSS, Chặn nhanh không nhận tham số, giữ link qua SSO |
 
 Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che dữ liệu):
@@ -794,6 +800,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.9.0** (09/12/2026) | Trang *Đồng bộ group* (quản trị viên): xem trước chênh lệch IP Host Group giữa các firewall rồi áp dụng, chỉ thêm, không xoá · danh sách group được ghi gắn cứng `SYNC_GROUPS_ALLOWED` trong `policy.py` · không thêm lại IP đã bỏ chặn · báo cáo không tính IP đồng bộ là lượt chặn mới · API `/api/group-sync/*` |
 | **2.8.0** (01/12/2026) | Tab *License* gom theo serial (hàng đầu nhóm: số gói, trạng thái, hạn gần nhất, bộ lọc *Nhắc*, phân trang theo nhóm) · quản trị viên bật / tắt nhắc gia hạn từng thiết bị hoặc hàng loạt (`PUT /api/licenses/alerts`, có audit); thiết bị tắt nhắc không nhận email / Teams / Discord, thiết bị mới mặc định được nhắc |
 | **2.7.1** (01/12/2026) | Sửa đồng bộ Sophos Central với credential cấp **organization / partner** (trước chỉ nhận cấp tenant, báo "Chỉ hỗ trợ credential cấp tenant"): tự liệt kê tenant rồi đọc license từng tenant |
 | **2.7.0** (01/12/2026) | **Quản lý license firewall**: tab *License* (Sophos Central, WatchGuard Cloud, nhập tay), đồng bộ định kỳ chỉ đọc, nhắc gia hạn qua Email / Teams / Discord · kênh chat dùng chung (Cài đặt › Email & thông báo) · outbox có cột kênh · thẻ License trên Tổng quan |
