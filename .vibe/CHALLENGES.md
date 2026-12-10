@@ -1,75 +1,22 @@
-# Challenges: nhãn [SRB-SYNC] + thông báo Infra (v2.11.0)
+# Challenges — đồng bộ Network / Range + loại group (v2.12.0)
 
-## C-01 [Major] App ghi lại Description cũ nên có thể gắn lại nhãn vừa bị gỡ (TOCTOU)
-- Nguồn: Gate 1 (F1)
-- Quyết định của Opus: Accepted → T-01.
-  - Với group khác BLOCK_GROUP, `_link_to_group` đọc lại group ngay trước Set.
-  - Description hoặc HostList khác bản đã đọc → dừng, báo lỗi cho firewall đó.
-  - Cửa sổ còn lại ghi vào giới hạn đã biết.
+## Gate 1 (plan) — PASS WITH CONCERNS
+- C-01 [Major] Overlap private/đặc biệt dễ sai (is_private, chỉ địa chỉ đầu, CGNAT) → Accepted → T-02: danh sách mạng đặc biệt IANA gắn cứng, `overlaps()`, Range qua `summarize_address_range`; luôn loại với Network/Range bất kể ALLOW_PRIVATE (Q2). Test 172.0.0.0/8, 100.0.0.0/8, range 172.15.255.0-172.16.0.5, 9.255.255.255-10.0.0.0.
+- C-02 [Major] held/gone không chạy với object tên tay / Range → Accepted → T-02: group bổ sung tra giá trị thật bằng cli ở cả preview và apply (không suy từ tên — gộp Q4), truyền giá trị thật vào detect_drift; derive_host hiểu `a-b` (tên không HOST_PREFIX).
+- C-03 [Major] Cùng dải biểu diễn khác nhau → object trùng → Accepted → T-02: so theo khoá chuẩn (start_int, end_int); /32 và `a-a` = IP.
+- C-04 [Major] kinds: khoá mồ côi, SCANPORT, C-08 bỏ qua đổi loại, preview→apply lệch, PUT thiếu kinds → Accepted toàn bộ → T-02.
+- C-05 [Minor] Mất kiểm soát hai phía cho loại group → Accepted phần docstring + docs. Q1 (nhãn [SRB-SYNC][ALLOW]) → Deferred: người dùng đã chọn khai báo loại trên GUI; báo người dùng như phương án tăng cường.
+- C-06 [Minor] ValueError trong _iphost_body vỡ job; kind lạ rơi else → Accepted → T-02 (bắt ValueError, raise với kind lạ).
+- C-07 [Minor] Mock 503 ≠ Sophos thật → Accepted: không phụ thuộc 503, ghi docs (A1).
+- C-08 [Minor] is_app_owned với Range nhờ fallback → Accepted → test policy_guard.
+- C-09 [Minor] Audit "block" cho group allow → Accepted: message/reason ghi "group Cho phép".
+- Q3 safe-list với group allow: giữ D2, lý do skipped rõ.
+- A4 IP test không thuộc mạng đặc biệt → ghi vào brief.
 
-## C-02 [Major] Chốt nhãn phải nằm trong `_block_locked` trước `add_ip_hosts`
-- Nguồn: Gate 1 (F2)
-- Quyết định của Opus: Accepted → T-01.
-  - Kiểm ngay sau Get trong `_block_locked`, trả `_block_fail`.
-  - Test assert mock không nhận Set nào.
-
-## C-03 [Major] Test lớp (a) dễ pass giả
-- Nguồn: Gate 1 (F3)
-- Quyết định của Opus: Accepted → T-01.
-  - Gọi `cli._post` trực tiếp, assert `type(exc) is PolicyViolation`.
-  - Các ca: thiếu Description, Description rỗng, chữ thường, hai entity trong một `<Set>`.
-
-## C-04 [Major] dedupe_key phải có kênh; enqueue sau commit chính
-- Nguồn: Gate 1 (F4)
-- Quyết định của Opus: Accepted → T-02.
-  - Khoá `gsync:{event}:{id}:{channel}`, id là uuid4 hoặc job_id.
-  - Enqueue sau commit chính, bọc try / except + rollback.
-
-## C-05 [Major] Tin chat không chứa chuỗi tự do
-- Nguồn: Gate 1 (F5)
-- Quyết định của Opus: Accepted → T-02.
-  - Chỉ gồm tên group, người làm, số đếm theo firewall, số firewall lỗi, link về app.
-  - Không kèm lỗi thô hay Description.
-  - Giới hạn độ dài như license.
-
-## C-06 [Minor] Preview kiểm nhãn trước resolve_hosts
-- Nguồn: Gate 1 (F6)
-- Quyết định của Opus: Accepted → T-01.
-
-## C-07 [Minor] Mock cần endpoint sửa Description; seed / test cũ phải cập nhật
-- Nguồn: Gate 1 (F7)
-- Quyết định của Opus: Accepted → T-01.
-
-## C-08 [Minor] PUT không đổi vẫn tạo tin; email tồn đọng; độ trễ
-- Nguồn: Gate 1 (F8)
-- Quyết định của Opus: Accepted một phần.
-  - Bỏ qua PUT khi new == old (không audit, không tin).
-  - Tồn đọng và độ trễ: ghi docs.
-
-## C-09 [Minor] Không thêm trường `tag` vào GET groups
-- Nguồn: Gate 1 (F9)
-- Quyết định của Opus: Accepted. Chỉ thêm `status = "not_tagged"` (contract không đổi).
-
-## C-10 [Q1] Admin bị lộ có thể xoá infra_emails / webhook trước khi thêm group
-- Nguồn: Gate 1 (Q1)
-- Quyết định của Opus: Deferred.
-  - Docs ghi rõ: thông báo là kiểm soát phát hiện; nhãn mới là kiểm soát thật.
-
-## C-11 [Q2] Nhãn bị gỡ trên firewall nguồn sau preview
-- Nguồn: Gate 1 (Q2)
-- Quyết định của Opus: Deferred, ghi giới hạn đã biết (cửa sổ ≤ 15 phút; IP vẫn qua classify).
-
-## C-12 [Q3] So khớp chuỗi con quá lỏng
-- Nguồn: Gate 1 (Q3)
-- Quyết định của Opus: Accepted. Nhãn phải đứng **đầu** Description: `desc.startswith("[SRB-SYNC]")`, phân biệt hoa thường.
-
-## C-13 [A1/A2] Sophos có giữ nguyên `[` `]` trong Description không
-- Nguồn: Gate 1 (A1, A2)
-- Quyết định của Opus: Không kiểm được ở đây (không có firewall thật). Báo người dùng kiểm trên firewall lab trước khi dùng.
-
-## Gate 2 (T-01) — PASS WITH CONCERNS
-- F1 [Minor] IPHost mồ côi khi huỷ ở re-Get → Accepted: sửa thông điệp + ghi giới hạn docs §34, không thêm dọn dẹp.
-- F2 [Minor] So HostList theo thứ tự → Accepted: so `set`.
-- F3 [Minor] Khoảng trắng đầu Description bị cắt → Accepted chỉ ghi docs.
-- F4 [Minor] Test nhánh HostList đổi → Accepted: thêm ca trong group_sync_test.
-- T-02: thông báo tôn trọng công tắc chung notify (Opus quyết định giữ nhất quán).
+## Gate 2 (T-01 + T-02) — PASS WITH CONCERNS
+- C-10 [Major] Tra lỗi một phần bị nuốt → apply không fail-closed; quét toàn bộ IPHost dưới fw_lock → Accepted → T-04: `unknown` khác rỗng ⇒ preview `status=error`, apply `_block_fail`. Phần tải dưới khoá: chấp nhận (group AKAMAI nhỏ), ghi docs.
+- C-11 [Minor] latest_unblocks khớp chuỗi, không theo khoá → Accepted → T-04 (group bổ sung so theo khoá).
+- C-12 [Minor] key_of nhận dải đảo → Accepted → T-04.
+- C-13 [Minor] derive_host nhánh a-b lọt vào SCANPORT / unblock → Accepted → T-04: chỉ bật cho group bổ sung.
+- C-14 [Minor] Contract không khoá kinds; thiếu test IPRange vào SCANPORT → Accepted: test nhánh SCANPORT từ chối IPRange (T-04); sửa câu PLAN.
+- A1 nguồn chưa từng là đích không có snapshot → ghi docs §35.

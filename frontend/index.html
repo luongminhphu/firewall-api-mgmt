@@ -301,11 +301,13 @@ Ví dụ:
         <section class="panel" data-panel="groupsync" id="panel-groupsync" role="tabpanel" aria-labelledby="tab-groupsync">
           <div class="card">
             <div class="card-head"><h2>Danh sách group được đồng bộ</h2></div>
-            <div class="alert alert--warn" role="note">Chỉ thêm IP Host Group IPv4 dùng trong rule CHẶN. Group dùng cho rule cho phép (Allow / NAT) sẽ bị mở thêm truy cập khi đồng bộ. Mọi thay đổi được ghi audit.</div>
+            <div class="alert alert--warn" role="note">Group loại Chặn: chỉ dùng group trong rule CHẶN. Group loại Cho phép: đồng bộ sẽ MỞ thêm truy cập trên firewall đích (không áp dụng whitelist). Group bổ sung đồng bộ IP / Network / Range IPv4; bỏ qua mục chạm IP nội bộ / safe-list và mạng rộng hơn /8. Mọi thay đổi được ghi audit.</div>
             <p class="tiny muted">Group (trừ SCANPORT GROUP) chỉ được đọc / ghi trên firewall mà quản trị firewall đã đặt nhãn <span class="mono">[SRB-SYNC]</span> ở đầu Description của group trên WebAdmin. App không tự gắn nhãn.</p>
             <div id="gs-list" class="row row--tight"></div>
             <div class="row row--tight">
               <input id="gs-new" placeholder="Tên IP Host Group, vd: SYNC TEST GROUP" maxlength="50" aria-label="Tên group cần thêm" />
+              <label for="gs-kind" class="tiny muted">Loại</label>
+              <select id="gs-kind" class="select"><option value="block" selected>Chặn</option><option value="allow">Cho phép</option></select>
               <button class="btn" id="gs-add" type="button">Thêm group</button>
             </div>
           </div>

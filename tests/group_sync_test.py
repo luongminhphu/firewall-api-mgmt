@@ -109,6 +109,8 @@ try:
     chk("IP private + Network nằm trong skipped của B, không vào missing của A",
         {s["value"] for s in res[Bf]["skipped"]} >= {"10.9.9.9", "198.51.100.0/24"} and "10.9.9.9" not in j["plan"][str(A)],
         res[Bf]["skipped"])
+    chk("SCANPORT: Network vẫn bị bỏ qua 'không hỗ trợ'",
+        any(x["value"] == "198.51.100.0/24" and "không hỗ trợ" in x["reason"] for x in res[Bf]["skipped"]), res[Bf]["skipped"])
     chk("firewall C lỗi → status error + incomplete", res[C]["status"] == "error" and j["incomplete"] is True, res[C])
     chk("union_count = 4 (45.155.204.11 + 3 IP)", j["union_count"] == 4, j["union_count"])
     pid = j["job_id"]
@@ -183,7 +185,7 @@ try:
         chk(f"{perm} → 403 cả 3 API", codes == [403, 403, 403], codes)
     g = c.get("/api/group-sync/groups", headers=H).json()
     chk("GET groups", g == {"groups": ["SCANPORT GROUP"], "default": "SCANPORT GROUP", "fixed": ["SCANPORT GROUP"],
-                            "custom": []}, g)
+                            "custom": [], "kinds": {"SCANPORT GROUP": "block"}}, g)
 
     # ---- 6) báo cáo không tính IP đồng bộ là lượt chặn mới
     rep = c.get("/api/reports/summary", params={"days": 7}, headers=H).json()
@@ -409,6 +411,187 @@ try:
     js = wait(c.post("/api/group-sync/preview", json={"group": "SCANPORT GROUP", "firewall_ids": [A, Bf]}, headers=H))
     wait(c.post("/api/group-sync/apply", json={"preview_id": js["job_id"]}, headers=H))
     chk("apply SCANPORT → không thêm group_sync_apply", len(outbox("group_sync_apply")) == n0 + 2, outbox("group_sync_apply"))
+
+
+    # ---- 12) v2.12: Network / IPRange + loại group (block / allow) cho group bổ sung
+    from app.core.models import AppSetting  # noqa: E402
+    from app.modules.groupsync.members import check_member, key_of, parse_member  # noqa: E402
+
+    ph = lambda **k: {"HostType": "IP", "IPFamily": "IPv4", **k}  # noqa: E731
+    chk("members: Range a-a và Network /32 = IP",
+        parse_member({"host_type": "IPRange", "start_ip": "45.1.1.1", "end_ip": "45.1.1.1"})[:2] == ("IP", "45.1.1.1")
+        and parse_member({"host_type": "Network", "ip_address": "45.1.1.1", "subnet": "255.255.255.255"})[:2] == ("IP", "45.1.1.1"))
+    chk("members: Range / Network cùng dải cùng khoá; IPv6 / start > end / end rỗng → None",
+        parse_member({"host_type": "IPRange", "start_ip": "23.192.0.0", "end_ip": "23.223.255.255"})[2]
+        == parse_member({"host_type": "Network", "ip_address": "23.192.0.0", "subnet": "255.224.0.0"})[2] == key_of("23.192.0.0/11")
+        and parse_member({"host_type": "IP", "ip_address": "2001:db8::1"}) is None
+        and parse_member({"host_type": "IPRange", "start_ip": "45.1.1.9", "end_ip": "45.1.1.1"}) is None
+        and parse_member({"host_type": "IPRange", "start_ip": "45.1.1.9", "end_ip": ""}) is None)
+    chk("members: IP đơn private bị loại, IP công khai qua",
+        check_member("IP", "10.1.1.1", group_kind="allow", whitelist=[]) is not None
+        and check_member("IP", "45.1.1.1", group_kind="block", whitelist=[]) is None)
+
+    def seed_sg(port, hosts, link):
+        for h in hosts:
+            httpx.post(f"https://127.0.0.1:{port}/_host", params=h, verify=False, timeout=5)
+        cur = json.load(open("/tmp/mock_t.json" if port == 4460 else states[port]))["groups"][SG]["HostList"]
+        httpx.post(f"https://127.0.0.1:{port}/_group_hosts", params={"name": SG, "hosts": ",".join(cur + link)},
+                   verify=False, timeout=5)
+
+    def b_host(name):
+        return json.load(open(states[4463]))["hosts"].get(name)
+
+    def b_group():
+        return json.load(open(states[4463]))["groups"][SG]["HostList"]
+
+    NET, RNG, BONLY = "45.88.0.0/16", "185.100.10.5-185.100.10.90", "45.99.1.1"
+    AKA_R, AKA_N = "23.192.0.0-23.223.255.255", "23.192.0.0/11"
+    bad = {"S-172/8": ("Network", "172.0.0.0", "255.0.0.0", "", ""), "S-100/8": ("Network", "100.0.0.0", "255.0.0.0", "", ""),
+           "S-r172": ("IPRange", "", "", "172.15.255.0", "172.16.0.5"), "S-r10": ("IPRange", "", "", "9.255.255.255", "10.0.0.0"),
+           "S-/7": ("Network", "44.0.0.0", "254.0.0.0", "", ""), "S-wide": ("IPRange", "", "", "60.0.0.0", "61.0.0.0"),
+           "S-safe": ("Network", "8.8.8.0", "255.255.255.0", "", "")}
+    seed_sg(4460, [{"name": "Hand-Net", "type": "Network", "ip": "45.88.0.0", "subnet": "255.255.0.0"},
+                   {"name": "Hand-Rng", "type": "IPRange", "start": "185.100.10.5", "end": "185.100.10.90"},
+                   {"name": "Aka-Rng", "type": "IPRange", "start": "23.192.0.0", "end": "23.223.255.255"},
+                   *[{"name": n, "type": t, "ip": ip, "subnet": sn, "start": st, "end": en}
+                     for n, (t, ip, sn, st, en) in bad.items()]],
+            ["Hand-Net", "Hand-Rng", "Aka-Rng", *bad])
+    seed_sg(4463, [{"name": BONLY, "type": "IP", "ip": BONLY}, {"name": "Aka-Net", "type": "Network", "ip": "23.192.0.0",
+                                                               "subnet": "255.224.0.0"}], [BONLY, "Aka-Net"])
+    g0 = c.get("/api/group-sync/groups", headers=H).json()
+    chk("GET groups có kinds (SCANPORT, SG đều block)", g0["kinds"] == {"SCANPORT GROUP": "block", SG: "block"}, g0)
+    j12 = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    r12 = {x["firewall_id"]: x for x in j12["results"]}
+    pa, pb = set(j12["plan"][str(A)]), set(j12["plan"][str(Bf)])
+    chk("group block: B thiếu Network + Range tên tay, A thiếu IP chỉ có ở B; group_kind=block",
+        {NET, RNG} <= pb and BONLY in pa and j12["group_kind"] == "block", j12["plan"])
+    chk("C-03: Range trên A = Network /11 trên B → không missing hai chiều",
+        not ({AKA_R, AKA_N} & (pa | pb)), j12["plan"])
+    sk = {x["value"]: x["reason"] for x in r12[A]["skipped"]}
+    want = ["172.0.0.0/8", "100.0.0.0/8", "172.15.255.0-172.16.0.5", "9.255.255.255-10.0.0.0", "44.0.0.0/7",
+            "60.0.0.0-61.0.0.0", "8.8.8.0/24"]
+    chk("skipped có lý do cho mạng đặc biệt / quá rộng / safe-list", all(v in sk for v in want), sk)
+    chk("lý do: nội bộ / quá rộng / safe-list đúng loại",
+        "nội bộ" in sk["172.0.0.0/8"] and "nội bộ" in sk["9.255.255.255-10.0.0.0"] and "quá rộng" in sk["44.0.0.0/7"]
+        and "quá rộng" in sk["60.0.0.0-61.0.0.0"] and "safe-list" in sk["8.8.8.0/24"], sk)
+    chk("mục bị bỏ qua không vào plan", not (set(want) & (pa | pb)), j12["plan"])
+    a12 = wait(c.post("/api/group-sync/apply", json={"preview_id": j12["job_id"]}, headers=H))
+    hn, hr = b_host(NET) or {}, b_host(RNG) or {}
+    chk("apply: B có IPHost Network + IPRange đúng địa chỉ và đã gắn group",
+        a12["status"] == "done" and hn.get("HostType") == "Network" and hn.get("IPAddress") == "45.88.0.0"
+        and hn.get("Subnet") == "255.255.0.0" and hr.get("HostType") == "IPRange" and hr.get("StartIPAddress") == "185.100.10.5"
+        and hr.get("EndIPAddress") == "185.100.10.90" and {NET, RNG} <= set(b_group()) and "Hand-Net" not in b_group(), a12)
+    chk("apply: mục bị bỏ qua không tạo object trên B", not any(b_host(v) for v in want))
+    ga_ = json.load(open("/tmp/mock_t.json"))
+    chk("apply: A nhận IP chỉ có ở B", BONLY in ga_["groups"][SG]["HostList"])
+
+    # API loại group
+    for label, body in {"SCANPORT": {"groups": [SG], "kinds": {"SCANPORT GROUP": "allow"}},
+                        "mồ côi": {"groups": [SG], "kinds": {"NOT IN LIST": "allow"}},
+                        "giá trị lạ": {"groups": [SG], "kinds": {SG: "maybe"}}}.items():
+        r = c.put("/api/group-sync/groups", json=body, headers=H)
+        chk(f"PUT kinds {label} → 400", r.status_code == 400, r.text)
+    kraw = lambda: json.loads(SessionLocal().get(AppSetting, "groupsync.kinds").value)  # noqa: E731
+    c.put("/api/group-sync/groups", json={"groups": [SG, "ORPH"], "kinds": {"ORPH": "allow"}}, headers=H)
+    chk("ORPH allow được lưu", kraw() == {"ORPH": "allow"}, kraw())
+    r = c.put("/api/group-sync/groups", json={"groups": [SG]}, headers=H)
+    chk("gỡ ORPH → khoá mồ côi bị cắt", kraw() == {} and r.json()["kinds"] == {"SCANPORT GROUP": "block", SG: "block"}, kraw())
+    r = c.put("/api/group-sync/groups", json={"groups": [SG, "ORPH"]}, headers=H)
+    chk("thêm lại ORPH → block", r.json()["kinds"]["ORPH"] == "block", r.json())
+    c.put("/api/group-sync/groups", json={"groups": [SG]}, headers=H)
+    n_cfg = len(outbox("group_sync_config"))
+    r = c.put("/api/group-sync/groups", json={"groups": [SG], "kinds": {SG: "allow"}}, headers=H)
+    au = c.get("/api/audit", params={"action": "group_sync_config"}, headers=H).json()["rows"]
+    oc = outbox("group_sync_config")[n_cfg:]
+    chk("PUT chỉ đổi loại → 200 allow, audit ghi đổi loại, thông báo Infra (email + teams) có loại mới",
+        r.status_code == 200 and r.json()["kinds"][SG] == "allow" and any("đổi loại" in (x.get("message") or "") for x in au)
+        and sorted(x[0] for x in oc) == ["email", "teams"] and all("Cho phép" in x[1] for x in oc), (r.text, oc))
+    n_cfg = len(outbox("group_sync_config"))
+    r = c.put("/api/group-sync/groups", json={"groups": [SG]}, headers=H)
+    chk("PUT thiếu kinds → giữ loại cũ, không đổi gì → không thêm tin",
+        r.json()["kinds"][SG] == "allow" and len(outbox("group_sync_config")) == n_cfg, r.text)
+
+    # whitelist: group block bỏ qua, group allow đồng bộ; đổi loại giữa preview và apply → 409
+    WL = "23.32.0.0/11"
+    seed_sg(4460, [{"name": "WL-Net", "type": "Network", "ip": "23.32.0.0", "subnet": "255.224.0.0"}], ["WL-Net"])
+    r = c.put("/api/autoblock/settings", json={"whitelists": [{"name": "Akamai", "entries": WL}]}, headers=H)
+    chk("đặt whitelist Akamai", r.status_code == 200, r.text)
+    c.put("/api/group-sync/groups", json={"groups": [SG], "kinds": {SG: "block"}}, headers=H)
+    jw = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    skw = {x["value"]: x["reason"] for x in {x["firewall_id"]: x for x in jw["results"]}[A]["skipped"]}
+    chk("group block: Network chồng whitelist → skipped, không vào plan",
+        "whitelist" in skw.get(WL, "") and WL not in jw["plan"][str(Bf)], (skw.get(WL), jw["plan"]))
+    c.put("/api/group-sync/groups", json={"groups": [SG], "kinds": {SG: "allow"}}, headers=H)
+    jw2 = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    chk("group allow: Network thuộc whitelist vào plan của B; group_kind=allow",
+        WL in jw2["plan"][str(Bf)] and jw2["group_kind"] == "allow", jw2["plan"])
+    c.put("/api/group-sync/groups", json={"groups": [SG], "kinds": {SG: "block"}}, headers=H)
+    r = c.post("/api/group-sync/apply", json={"preview_id": jw2["job_id"]}, headers=H)
+    chk("đổi loại giữa preview và apply → 409", r.status_code == 409 and "Loại group" in r.text, r.text)
+    c.put("/api/group-sync/groups", json={"groups": [SG], "kinds": {SG: "allow"}}, headers=H)
+    aw = wait(c.post("/api/group-sync/apply", json={"preview_id": jw2["job_id"]}, headers=H))
+    hw = b_host(WL) or {}
+    chk("apply group allow: B có Network whitelist, đã gắn group",
+        aw["status"] == "done" and hw.get("HostType") == "Network" and WL in b_group(), aw)
+    with SessionLocal() as db:
+        rs = [x.reason for x in db.query(GroupChange).filter(GroupChange.group_name == SG, GroupChange.value == WL)]
+    chk("C-09: nhật ký ghi '(group Cho phép)'", any("(group Cho phép)" in (x or "") for x in rs), rs)
+    c.put("/api/autoblock/settings", json={"whitelists": [{"name": "Akamai", "entries": []}]}, headers=H)
+
+    # C-02: object Network tên tay gỡ khỏi A ngoài app sau khi đã có snapshot (có giá trị thật) → held, không missing
+    cur = json.load(open("/tmp/mock_t.json"))["groups"][SG]["HostList"]
+    httpx.post("https://127.0.0.1:4460/_group_hosts", params={"name": SG, "hosts": ",".join(x for x in cur if x != "Hand-Net")},
+               verify=False, timeout=5)
+    jh = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    rh = {x["firewall_id"]: x for x in jh["results"]}[A]
+    chk("C-02: Network tên tay bị gỡ trên A → held, không missing",
+        NET in [h["value"] for h in rh["held"]] and NET not in jh["plan"][str(A)], (rh["held"], jh["plan"]))
+
+    # C-11: B có drift_remove `23.0.0.0/24`; A có Range cùng dải → so theo khoá: held, không missing
+    DR, DN = "23.0.0.0-23.0.0.255", "23.0.0.0/24"
+    seed_sg(4460, [{"name": "Drift-Rng", "type": "IPRange", "start": "23.0.0.0", "end": "23.0.0.255"}], ["Drift-Rng"])
+    with SessionLocal() as db:
+        hashchain.append(db, GroupChange, [GroupChange(
+            ts=dt.datetime.now(dt.timezone.utc), batch_id="gs-c11", actor="webadmin", firewall_id=Bf,
+            firewall_name="GS-4463", group_name=SG, change_type="drift_remove", object_name=DN, value=DN,
+            count_before=1, count_after=0, reason="", source="")])
+        db.commit()
+    jd = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    rd = {x["firewall_id"]: x for x in jd["results"]}[Bf]
+    chk("C-11: drift_remove 23.0.0.0/24 trên B + Range cùng dải trên A → held, không missing",
+        DR in [h["value"] for h in rd["held"]] and DR not in jd["plan"][str(Bf)], (rd["held"], jd["plan"]))
+
+    # C-10: một thành viên không tra được địa chỉ → preview error, apply không Set
+    seed_sg(4460, [], ["Ghost-Obj"])
+    jg = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [A, Bf]}, headers=H))
+    rg = {x["firewall_id"]: x for x in jg["results"]}[A]
+    chk("C-10: preview A có object không tra được → status=error, nêu tên", rg["status"] == "error"
+        and "Ghost-Obj" in rg.get("error", ""), rg)
+    before_a = json.load(open("/tmp/mock_t.json"))["groups"][SG]["HostList"]
+    jg2 = wait(c.post("/api/group-sync/preview", json={"group": SG, "firewall_ids": [Bf, A]}, headers=H))
+    jg2["plan"][str(A)] = [DN]  # mô phỏng plan đã lập trước khi A đổi: apply phải fail-closed
+    from app.modules.groupsync import service as gsv  # noqa: E402
+    with SessionLocal() as db:
+        resA = gsv.make_apply_work(jg2["plan"], SG, "c10c10c10", {"user": "t", "name": "t", "method": "local"}, "", "allow")(
+            db, db.get(Firewall, A))
+    chk("C-10: apply A có object không tra được → fail, không Set, group A nguyên vẹn",
+        resA.get("ok") is False and json.load(open("/tmp/mock_t.json"))["groups"][SG]["HostList"] == before_a, resA)
+    # C-14: SCANPORT từ chối IPRange, không tạo object
+    from app.modules.ipblock.service import block_on_firewall  # noqa: E402
+    with SessionLocal() as db:
+        out14 = block_on_firewall(db, db.get(Firewall, A), [{"value": "23.1.1.0-23.1.1.9", "kind": "IPRange"}],
+                                  group="SCANPORT GROUP")
+    chk("C-14: block_on_firewall SCANPORT + IPRange → dòng lỗi, không tạo object",
+        out14["rows"][0]["result"] == "error" and "23.1.1.0-23.1.1.9" not in json.load(open("/tmp/mock_t.json"))["hosts"], out14)
+    # C-12 / C-13
+    try:
+        key_of("1.2.3.9-1.2.3.1")
+        chk("C-12: key_of dải đảo → ValueError", False)
+    except ValueError:
+        chk("C-12: key_of dải đảo → ValueError", True)
+    from app.modules.ipblock.service import derive_host  # noqa: E402
+    chk("C-13: derive_host tên Range chỉ khi ranges=True",
+        derive_host("1.2.3.4-1.2.3.9") is None and (derive_host("1.2.3.4-1.2.3.9", ranges=True) or {}).get("host_type") == "IPRange")
 
     r = c.put("/api/group-sync/groups", json={"groups": []}, headers=H)
     chk("PUT [] OK", r.status_code == 200 and r.json()["custom"] == [], r.text)

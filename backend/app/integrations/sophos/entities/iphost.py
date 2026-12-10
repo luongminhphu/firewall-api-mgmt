@@ -72,17 +72,31 @@ class IPHostMixin:
                 f"<IPAddress>{net.network_address}</IPAddress>"
                 f"<Subnet>{net.netmask}</Subnet>"
             )
-        else:
+        elif kind == "IPRange":
+            import ipaddress
+
+            a, _, b = value.partition("-")
+            start, end = ipaddress.IPv4Address(a.strip()), ipaddress.IPv4Address(b.strip())
+            if start > end:
+                raise ValueError(f"Dải IP không hợp lệ (đầu > cuối): {value}")
+            body = (
+                f"<Name>{_esc(name)}</Name><IPFamily>IPv4</IPFamily>"
+                f"<HostType>IPRange</HostType>"
+                f"<StartIPAddress>{start}</StartIPAddress><EndIPAddress>{end}</EndIPAddress>"
+            )
+        elif kind == "IP":
             body = (
                 f"<Name>{_esc(name)}</Name><IPFamily>IPv4</IPFamily>"
                 f"<HostType>IP</HostType><IPAddress>{_esc(value)}</IPAddress>"
             )
+        else:
+            raise ValueError(f"Loại IP Host không hỗ trợ: {kind}")
         if description:
             body += f"<Description>{_esc(description[:255])}</Description>"
         return body
 
     def add_ip_host(self, name: str, kind: str, value: str, description: str = "") -> OpResult:
-        """Tạo IP Host. kind = IP | Network. value = '1.2.3.4' hoặc '1.2.3.0/24'."""
+        """Tạo IP Host. kind = IP | Network | IPRange. value = '1.2.3.4' hoặc '1.2.3.0/24'."""
         body = self._iphost_body(name, kind, value, description)
         data = self._post(f'<Set operation="add"><IPHost>{body}</IPHost></Set>')
         return self._entity_status(data, "IPHost")

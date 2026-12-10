@@ -33,15 +33,25 @@ def fw_lock(fw_id: int):
         yield
 
 
-def derive_host(name: str) -> dict | None:
+def derive_host(name: str, ranges: bool = False) -> dict | None:
     """Suy ra chi tiết IP Host từ tên object (không cần gọi firewall).
 
     Từ v1.4 tên object = chính IP/CIDR (`45.1.2.3`, `185.220.101.0/24`); bản cũ dùng `SOC_BLOCK_45_1_2_3`,
     `SOC_BLOCK_185_220_101_0-24`. Tên khác (object tạo tay) trả về None → phải tra trên firewall.
+    `ranges=True` (chỉ đồng bộ group bổ sung) mới hiểu tên Range `a.b.c.d-e.f.g.h`.
     """
     raw = name.strip()
     if settings.HOST_PREFIX and raw.startswith(settings.HOST_PREFIX):
         raw = raw[len(settings.HOST_PREFIX):].replace("_", ".").replace("-", "/")
+    elif ranges and "-" in raw and "/" not in raw:  # tên Range do app tạo: `a.b.c.d-e.f.g.h`
+        try:
+            a, b = (ipaddress.IPv4Address(x) for x in raw.split("-", 1))
+        except ValueError:
+            return None
+        if a > b:
+            return None
+        return {"name": name, "host_type": "IPRange", "ip_address": "", "subnet": "", "start_ip": str(a),
+                "end_ip": str(b), "description": "", "derived": True}
     try:
         if "/" in raw:
             net = ipaddress.ip_network(raw, strict=False)
@@ -74,10 +84,10 @@ def cached_details(db: Session, fw_id: int) -> dict[str, dict]:
 
 
 def resolve_hosts(cli: SophosClient | None, names: list[str], known: dict[str, dict] | None = None,
-                  *, full_timeout: int | None = None) -> tuple[dict[str, dict], list[str]]:
+                  *, full_timeout: int | None = None, derive: bool = True, ranges: bool = False) -> tuple[dict[str, dict], list[str]]:
     """Chi tiết các IP Host theo tên mà KHÔNG đọc toàn bộ IP Host của firewall nếu không cần.
 
-    Thứ tự: cache lượt quét đầy đủ → suy ra từ tên (IP/CIDR) → tra từng tên (≤ HOST_LOOKUP_LIMIT)
+    Thứ tự: cache lượt quét đầy đủ → suy ra từ tên (IP/CIDR; `derive=False` thì bỏ bước này, luôn tra thật) → tra từng tên (≤ HOST_LOOKUP_LIMIT)
     → nếu còn nhiều hơn thì mới đọc cả danh sách. Trả (chi tiết, danh sách tên chưa xác định được).
     """
     known = known or {}
@@ -86,7 +96,7 @@ def resolve_hosts(cli: SophosClient | None, names: list[str], known: dict[str, d
     for n in names:
         if n in known:
             out[n] = known[n]
-        elif (d := derive_host(n)) is not None:
+        elif derive and (d := derive_host(n, ranges)) is not None:
             out[n] = d
         else:
             unknown.append(n)
@@ -200,7 +210,8 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
 
     # Giá trị IP/CIDR của thành viên hiện có — chỉ từ cache + suy từ tên, KHÔNG gọi firewall.
     # Object tạo tay chưa có trong cache: nếu trùng IP, firewall trả 503 và nhánh xử lý 503 bên dưới sẽ tìm ra.
-    det, _ = resolve_hosts(None, group_hosts, cached_details(db, fw.id) if group == BLOCK_GROUP else {})
+    det, _ = resolve_hosts(None, group_hosts, cached_details(db, fw.id) if group == BLOCK_GROUP else {},
+                           ranges=group != BLOCK_GROUP)
     member_value = {n: _host_value(h) for n, h in det.items()}
     in_group = {host_object_name(v): n for n, v in member_value.items() if v}
 
@@ -220,7 +231,9 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
         obj = host_object_name(value)
         row = {"value": value, "object": obj, "result": "", "code": "", "message": ""}
         rows.append(row)
-        if (already := in_group.get(obj)):
+        if group == BLOCK_GROUP and kind not in ("IP", "Network"):  # IPRange chỉ dành cho group đồng bộ bổ sung
+            row.update(result="error", message="SCANPORT GROUP chỉ nhận IP / Network")
+        elif (already := in_group.get(obj)):
             row.update(object=already, result="existed", message=f"Đã nằm trong {group} (object '{already}')")
         elif dry_run:
             row.update(result="dry-run", message=f"Sẽ tạo object {obj} và thêm vào {group}")
@@ -232,7 +245,7 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
         try:
             results: list = cli.add_ip_hosts([(r["object"], k, v) for r, k, v in pending],
                                              description=reason[:255])
-        except (SophosError, SophosAuthError) as exc:
+        except (SophosError, SophosAuthError, ValueError) as exc:  # ValueError: giá trị / dải không hợp lệ
             # Lệnh gộp lỗi giữa chừng: một số object có thể đã được tạo — lần chặn lại sẽ nhận ra (mã 502, dùng lại).
             results = [exc] * len(pending)
         all_hosts_cache: list[dict] | None = None

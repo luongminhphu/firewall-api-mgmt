@@ -240,6 +240,18 @@ def rejects(x):
 chk("validate_group_name từ chối bí danh / dấu phẩy / khoảng trắng / ký tự lạ",
     all(rejects(x) for x in ("Scanport Group", "A,B", "a  b", " a", "<x>", "")))
 
+# C-08: Range do app tạo (tên = "a-b") chỉ xoá được khi tên đúng bằng giá trị thật của object
+rng = "185.100.10.5-185.100.10.90"
+def owned(n, v):
+    try:
+        policy.check_remove_iphost(n, v)
+        return True
+    except GroupPolicyError:
+        return False
+chk("is_app_owned: Range tên a-b đúng giá trị → cho xoá", owned(rng, rng))
+chk("is_app_owned: Range tên tay → từ chối", not owned("Hand-Rng", rng))
+chk("is_app_owned: tên a-b nhưng giá trị khác → từ chối", not owned(rng, "185.100.10.5-185.100.10.91"))
+
 cli.close()
 print("FAILS:", fails)
 sys.exit(1 if fails else 0)
