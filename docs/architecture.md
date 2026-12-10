@@ -934,3 +934,21 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
   - Nếu group bị sửa giữa lần đọc và lần ghi, IP Host đã tạo nằm lại trên firewall chưa thuộc group; lần áp dụng sau dùng lại (Gate 2 F1). HostList so theo tập hợp, không theo thứ tự (F2).
   - Description có khoảng trắng đầu được đọc đã cắt (xmltodict) nên vẫn tính là có nhãn, và khi ghi app gửi bản đã cắt (F3).
   - Nâng cấp từ v2.10.0: group bổ sung đang dùng sẽ dừng đồng bộ cho tới khi quản trị firewall gắn nhãn.
+
+## 35. Đồng bộ Network / IP Range và loại group Chặn / Cho phép (v2.12.0, 10/12/2026)
+
+- **Quyết định** (chủ sản phẩm, 10/12/2026): group bổ sung (có nhãn `[SRB-SYNC]`) đồng bộ được thành viên IP, Network và IP Range IPv4 — nới quy tắc "chỉ /32" cho riêng đồng bộ group bổ sung. `SCANPORT GROUP`, chặn nhanh, tự động chặn, bỏ chặn không đổi (đồng bộ SCANPORT vẫn chỉ IP; `_block_locked` từ chối IPRange cho SCANPORT). IPv6 làm sau.
+- **Loại group**: quản trị viên chọn *Chặn* (mặc định) hoặc *Cho phép* khi thêm group. Lưu ở AppSetting `groupsync.kinds` (`{tên: "allow"}`); lỗi đọc, khoá mồ côi, giá trị lạ → coi là *Chặn* (lọc chặt hơn). `SCANPORT GROUP` luôn là *Chặn*. Đổi loại ghi audit `group_sync_config` và gửi thông báo Infra. Loại đổi giữa xem trước và áp dụng → 409.
+- **Lọc thành viên** (`modules/groupsync/members.py`, hàm thuần):
+  - chạm **bất kỳ** mạng đặc biệt IANA (0/8, 10/8, 100.64/10, 127/8, 169.254/16, 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15, 198.51.100/24, 203.0.113/24, 224/4, 240/4) hoặc safe-list → bỏ cả mục; kiểm tra trên toàn dải, không chỉ địa chỉ đầu, không phụ thuộc `ALLOW_PRIVATE`;
+  - Network rộng hơn /8 hoặc Range hơn 2^24 địa chỉ → bỏ ("quá rộng");
+  - group *Chặn*: chạm whitelist của Tự động chặn → bỏ; group *Cho phép*: không xét whitelist (ví dụ group AKAMAI chứa chính dải Akamai).
+- **So khớp**: theo khoá chuẩn (địa chỉ đầu, địa chỉ cuối), nên Range và Network cùng dải là một mục; /32 và dải một địa chỉ là IP. Giá trị đại diện lấy từ firewall có id nhỏ nhất. Tên object app tạo: Network = CIDR, Range = `đầu-cuối`.
+- **Tra giá trị thật**: preview và apply của group bổ sung tra từng thành viên trên firewall (không suy từ tên), ghi snapshot / drift bằng giá trị thật, nhờ đó object đặt tên tay bị gỡ trên WebAdmin vẫn được *giữ lại* thay vì thêm lại. Group hơn `HOST_LOOKUP_LIMIT` thành viên thì đọc toàn bộ IP Host (chậm hơn trên firewall lớn).
+- **Audit**: lệnh ghi vào group *Cho phép* có lý do "(group Cho phép)"; audit `group_sync` ghi loại group.
+- **Rủi ro chấp nhận**: lộ tài khoản quản trị viên có thể đặt loại *Cho phép* cho group đã có nhãn và mở thêm truy cập tới mạng công khai ≥ /8. Phương án tăng cường chưa làm: loại *Cho phép* phải được quản trị firewall xác nhận bằng nhãn (vd `[SRB-SYNC][ALLOW]`).
+- **Fail-closed khi tra lỗi**: group bổ sung mà có object không tra được địa chỉ → firewall đó báo lỗi ở preview, apply không ghi (Gate 2 C-10). Lịch sử bỏ chặn / gỡ ngoài app so theo khoá dải (C-11). Tên `đầu-cuối` chỉ được suy thành Range ở đường group bổ sung; SCANPORT / bỏ chặn không đổi (C-13).
+- **Tải**: apply group bổ sung tra giá trị thật trong lúc giữ khoá ghi của firewall; group hơn `HOST_LOOKUP_LIMIT` thành viên đọc toàn bộ IP Host (tối đa `GROUP_SCAN_TIMEOUT`), lệnh chặn khác trên firewall đó phải chờ. Chấp nhận vì group bổ sung thường nhỏ.
+- **Firewall chỉ làm nguồn** (chưa từng là đích) không có snapshot của group bổ sung: mục bị gỡ trên WebAdmin của nguồn sẽ được preview đề xuất thêm lại cho tới khi có snapshot.
+- **Giới hạn đã biết**: hành vi mã 503 (trùng tham số) với Network / Range và tên object chứa `-` cho IPRange chưa kiểm trên Sophos thật — code không dựa vào 503 để tránh trùng. Safe-list mặc định (vd `8.8.8.8`) khiến các mục đó không bao giờ được đồng bộ, kể cả với group *Cho phép*.
+

@@ -79,3 +79,5 @@
 - T-01 backend, T-02 UI (Sonnet). Opus làm T-03 docs / CLAUDE.md.
 - Gate 2: không có Blocker. Opus sửa C-09..C-14.
 - 09/12/2026: T-01, T-02 xong; Gate 2 T-01 PASS WITH CONCERNS (F1–F4 Minor, đã xử lý); T-03 docs/UI/version 2.11.0.
+- 10/12/2026: bắt đầu v2.12.0 (Network/Range, loại group). Người dùng chọn D1–D4. Nhãn [SRB-SYNC] đã xác nhận giữ nguyên trên Sophos thật (C-13 cũ: đóng).
+- 10/12/2026: v2.12.0 xong: T-01..T-04, Gate 1 + Gate 2 PASS WITH CONCERNS (đã xử lý), run_all 0 lỗi, PostgreSQL group_sync + db_migrate pass.

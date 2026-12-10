@@ -112,4 +112,22 @@ chk("unblock keeps Description", g["description"] == desc_before)
 gl = c.get(f"/api/firewalls/{fid}/groups", headers=H).json()
 chk("groups endpoint returns only SCANPORT GROUP", [x["name"] for x in gl["groups"]] == ["SCANPORT GROUP"] and gl["locked"], gl.get("groups"))
 
+# 8) IPRange: tạo đơn lẻ + batch, đọc lại, trùng dải → 503, start > end → ValueError trước khi gửi
+r1 = fc.add_ip_host("198.51.100.1-198.51.100.20", "IPRange", "198.51.100.1-198.51.100.20")
+h = fc.get_host("198.51.100.1-198.51.100.20") or {}
+chk("IPRange single created + read back", r1.ok and h.get("host_type") == "IPRange"
+    and h.get("start_ip") == "198.51.100.1" and h.get("end_ip") == "198.51.100.20", h)
+rb = fc.add_ip_hosts([("203.0.113.5-203.0.113.9", "IPRange", "203.0.113.5-203.0.113.9"),
+                      ("203.0.113.64/26", "Network", "203.0.113.64/26")], batch_size=5)
+h2 = fc.get_host("203.0.113.5-203.0.113.9") or {}
+chk("IPRange batch created", all(x.ok for x in rb) and h2.get("host_type") == "IPRange"
+    and h2.get("end_ip") == "203.0.113.9", h2)
+rd = fc.add_ip_host("dup-range", "IPRange", "198.51.100.1-198.51.100.20")
+chk("duplicate range -> 503", not rd.ok and str(rd.code) == "503", (rd.ok, rd.code))
+try:
+    fc.add_ip_host("bad-range", "IPRange", "10.0.0.9-10.0.0.1"); chk("start > end rejected", False)
+except ValueError:
+    chk("start > end rejected before sending", True)
+chk("bad range not created", fc.get_host("bad-range") is None)
+
 print("RESULT", "OK" if not fails else f"{fails} FAIL")

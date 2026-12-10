@@ -9,6 +9,9 @@ BLOCK_GROUP gắn cứng trong mã (không đọc từ biến môi trường). C
 (AppSetting `groupsync.groups`, chủ sản phẩm duyệt nới quy tắc 2026-12-09), kiểm tra lại ở mỗi lần nạp, lỗi đọc = fail-closed
 (chỉ còn BLOCK_GROUP). Rủi ro đã chấp nhận: lộ tài khoản / token quản trị viên thì có thể thêm IP công khai /32
 vào IP Host Group IPv4 bất kỳ trên firewall (chỉ thêm, không xoá, vẫn lọc safe-list / private / whitelist).
+Từ v2.12.0 (duyệt 10/12/2026) group bổ sung còn nhận Network (tới /8) và IPRange (tới 2^24 địa chỉ) đã lọc overlap
+với mạng đặc biệt / safe-list; group do quản trị viên khai báo loại "Cho phép" KHÔNG xét whitelist (mất kiểm soát hai phía:
+khai sai loại thì mạng thuộc whitelist vẫn được đồng bộ vào group đó). SCANPORT GROUP: đồng bộ vẫn chỉ IP /32, không nhận Range.
 """
 from __future__ import annotations
 

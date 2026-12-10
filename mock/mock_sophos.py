@@ -139,6 +139,24 @@ def group_desc(name: str, description: str = ""):
     return {"ok": True}
 
 
+@app.post("/_host")
+def seed_host(name: str, type: str = "IP", ip: str = "", subnet: str = "", start: str = "", end: str = "",
+              description: str = ""):
+    """Test: gieo IPHost (IP / Network / IPRange) đặt tên tay, bỏ qua kiểm tra trùng."""
+    STATE["hosts"][name] = {"HostType": type, "IPFamily": "IPv4", "IPAddress": ip, "Subnet": subnet,
+                            "StartIPAddress": start, "EndIPAddress": end, "Description": description}
+    _save(STATE)
+    return {"ok": True}
+
+
+@app.post("/_group_hosts")
+def seed_group_hosts(name: str, hosts: str = ""):
+    """Test: gán HostList tuỳ ý (tên cách nhau dấu phẩy) cho group đã có."""
+    STATE["groups"][name]["HostList"] = [x for x in hosts.split(",") if x]
+    _save(STATE)
+    return {"ok": True}
+
+
 @app.post("/_reset_stats")
 def reset_stats():
     for k in STATS:
@@ -247,6 +265,8 @@ def controller(reqxml: str = Form(default="")):
                     f"<HostType>{h['HostType']}</HostType>"
                     f"<IPAddress>{h.get('IPAddress','')}</IPAddress>"
                     + (f"<Subnet>{h['Subnet']}</Subnet>" if h.get("Subnet") else "")
+                    + (f"<StartIPAddress>{h['StartIPAddress']}</StartIPAddress>" if h.get("StartIPAddress") else "")
+                    + (f"<EndIPAddress>{h['EndIPAddress']}</EndIPAddress>" if h.get("EndIPAddress") else "")
                     + f"<Description>{h.get('Description','')}</Description></IPHost>"
                 )
             if not out:
@@ -326,17 +346,23 @@ def _set_iphost(h: dict, op: str) -> str:
         return _status("IPHost", "500", "Invalid Name (no comma, not start with #, max 60)", tid)
     if op == "add" and name in STATE["hosts"]:
         return _status("IPHost", "502", f'Host "{name}" already exists.', tid)
+    htype = h.get("HostType", "IP")
     same_ip = [
         n for n, v in STATE["hosts"].items()
-        if v.get("IPAddress") == h.get("IPAddress") and v.get("Subnet", "") == h.get("Subnet", "") and n != name
+        if n != name and v.get("HostType", "IP") == htype
+        and v.get("IPAddress", "") == (h.get("IPAddress") or "") and v.get("Subnet", "") == (h.get("Subnet") or "")
+        and v.get("StartIPAddress", "") == (h.get("StartIPAddress") or "")
+        and v.get("EndIPAddress", "") == (h.get("EndIPAddress") or "")
     ]
     if op == "add" and same_ip:
         return _status("IPHost", "503", "Entity having same parameter details already exists.", tid)
     STATE["hosts"][name] = {
-        "HostType": h.get("HostType", "IP"),
+        "HostType": htype,
         "IPFamily": h.get("IPFamily", "IPv4"),
-        "IPAddress": h.get("IPAddress", ""),
-        "Subnet": h.get("Subnet", ""),
+        "IPAddress": h.get("IPAddress") or "",
+        "Subnet": h.get("Subnet") or "",
+        "StartIPAddress": h.get("StartIPAddress") or "",
+        "EndIPAddress": h.get("EndIPAddress") or "",
         "Description": h.get("Description", ""),
     }
     _save(STATE)

@@ -16,21 +16,26 @@ const STATUS = {
 const selectedIds = () => $$("#gs-fws input:checked").map((i) => Number(i.value));
 const missingTotal = (r) => (r.results || []).reduce((n, f) => n + (f.missing?.length || 0), 0);
 
-const WARN = "Chỉ thêm IP Host Group IPv4 dùng trong rule CHẶN. Group dùng cho rule cho phép (Allow / NAT) sẽ bị mở thêm truy cập khi đồng bộ. Mọi thay đổi được ghi audit.";
+const WARN_ALLOW = "Group Cho phép: app thêm IP / Network / Range còn thiếu vào group, nghĩa là MỞ thêm truy cập trên firewall đích. Whitelist không áp dụng; IP nội bộ / safe-list vẫn bị bỏ qua.";
+const KIND = { block: "Chặn", allow: "Cho phép" };
+const warnAllow = (kind) => kind === "allow" ? `<div class="alert alert--warn">${esc(WARN_ALLOW)}</div>` : "";
 let cfg = null; // {groups, default, fixed, custom} từ server
+
+const kindOf = (g) => (cfg.kinds?.[g] === "allow" ? "allow" : "block");
 
 function renderGroups() {
   const sel = $("#gs-group"), cur = sel.value;
   sel.innerHTML = cfg.groups.map((g) => `<option value="${esc(g)}">${esc(g)}</option>`).join("");
   sel.value = cfg.groups.includes(cur) ? cur : cfg.default;
   $("#gs-list").innerHTML = cfg.fixed.map((g) => `<span class="chip chip--ok"><span class="mono">${esc(g)}</span> · cố định</span>`).join(" ")
-    + " " + cfg.custom.map((g) => `<span class="chip"><span class="mono">${esc(g)}</span>
-      <button type="button" class="btn btn--ghost btn--sm" data-del="${esc(g)}" aria-label="Xoá group ${esc(g)}">Xoá</button></span>`).join(" ");
+    + " " + cfg.custom.map((g) => { const k = kindOf(g); return `<span class="chip${k === "allow" ? " chip--warn" : ""}"><span class="mono">${esc(g)}</span> · ${KIND[k]}
+      <button type="button" class="btn btn--ghost btn--sm" data-kind="${esc(g)}" aria-label="Đổi loại group ${esc(g)}">Đổi loại</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-del="${esc(g)}" aria-label="Xoá group ${esc(g)}">Xoá</button></span>`; }).join(" ");
 }
 
-async function saveGroups(custom, msg) {
+async function saveGroups(custom, msg, kinds) {
   try {
-    cfg = await api("/api/group-sync/groups", { method: "PUT", body: { groups: custom } });
+    cfg = await api("/api/group-sync/groups", { method: "PUT", body: kinds ? { groups: custom, kinds } : { groups: custom } });
     renderGroups();
     toast(msg, "ok");
     return true;
@@ -44,15 +49,26 @@ $("#gs-add").addEventListener("click", async () => {
   const name = $("#gs-new").value.trim();
   if (!name) return toast("Nhập tên group", "err");
   if (name.length > 50 || /[,\u0000-\u001f]/.test(name)) return toast("Tên group tối đa 50 ký tự, không chứa dấu phẩy", "err");
+  const kind = $("#gs-kind").value === "allow" ? "allow" : "block";
   if (!await confirmAction({
     title: "Thêm group đồng bộ",
-    html: `<p>Thêm <span class="mono">${esc(name)}</span> vào danh sách đồng bộ?</p><div class="alert alert--warn">${esc(WARN)}</div>`,
+    html: `<p>Thêm <span class="mono">${esc(name)}</span> vào danh sách đồng bộ với loại <strong>${KIND[kind]}</strong>?</p>${warnAllow(kind)}`,
     ok: "Thêm group", danger: false,
   })) return;
-  if (await saveGroups([...cfg.custom, name], `Đã thêm group ${name}`)) $("#gs-new").value = "";
+  if (await saveGroups([...cfg.custom, name], `Đã thêm group ${name}`, { [name]: kind })) $("#gs-new").value = "";
 });
 
 $("#gs-list").addEventListener("click", async (e) => {
+  const kn = e.target.closest("[data-kind]")?.dataset.kind;
+  if (kn) {
+    const to = kindOf(kn) === "allow" ? "block" : "allow";
+    if (!await confirmAction({
+      title: "Đổi loại group đồng bộ",
+      html: `<p>Đổi <span class="mono">${esc(kn)}</span> từ <strong>${KIND[kindOf(kn)]}</strong> sang <strong>${KIND[to]}</strong>?</p>${warnAllow(to)}`,
+      ok: "Đổi loại", danger: false,
+    })) return;
+    return void await saveGroups(cfg.custom, `Đã đổi group ${kn} sang loại ${KIND[to]}`, { [kn]: to });
+  }
   const name = e.target.closest("[data-del]")?.dataset.del;
   if (!name || !await confirmAction({
     title: "Xoá group khỏi danh sách đồng bộ",
@@ -79,7 +95,7 @@ export async function loadGroupSync() {
 
 function renderPreview(r) {
   const warn = r.incomplete
-    ? `<div class="alert alert--warn" role="alert">Có firewall lỗi hoặc chưa có group nên không tham gia so khớp; hợp IP có thể chưa đầy đủ.</div>` : "";
+    ? `<div class="alert alert--warn" role="alert">Có firewall lỗi, chưa có group hoặc chưa gắn nhãn [SRB-SYNC] nên không tham gia so khớp; phần hợp có thể chưa đầy đủ.</div>` : "";
   const rows = (r.results || []).map((f) => {
     const [cls, label] = STATUS[f.status] || ["", f.status];
     const src = r.sources || {};
@@ -99,7 +115,7 @@ function renderPreview(r) {
       <td class="mono">${f.skipped_total ?? 0}</td><td class="mono">${f.members ?? "—"}</td></tr>${det ? `<tr><td colspan="6">${det}</td></tr>` : ""}`;
   }).join("");
   if (!r.plan_ok) return `<div class="card"><p class="error">Không tính được bản xem trước — hãy thử lại.</p></div>`;
-  return `<div class="card"><p>Hợp <strong>${r.union_count}</strong> IP trong <span class="mono">${esc(r.group)}</span>.</p>${warn}
+  return `<div class="card"><p>Hợp <strong>${r.union_count}</strong> ${cfg?.fixed?.includes(r.group) ? "IP" : "mục"} trong <span class="mono">${esc(r.group)}</span> · loại ${esc(KIND[r.group_kind] || KIND.block)}.</p>${warnAllow(r.group_kind)}${warn}
     <div class="table-wrap"><table class="table"><thead><tr><th>Firewall</th><th>Trạng thái</th><th>Cần thêm</th><th>Giữ lại</th><th>Bỏ qua</th><th>Thành viên</th></tr></thead>
     <tbody>${rows}</tbody></table></div></div>`;
 }

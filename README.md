@@ -581,6 +581,8 @@ Chọn group và ít nhất 2 firewall rồi bấm **Xem trước**: app đọc 
 
 **Danh sách group**: `SCANPORT GROUP` luôn có. Quản trị viên thêm / xoá group bổ sung ngay trên trang (1–50 ký tự: chữ, số, khoảng trắng, `_ - . ( ) /`; tối đa 20). **Chỉ thêm IP Host Group IPv4 dùng trong rule CHẶN**: group dùng cho rule cho phép sẽ bị mở thêm truy cập khi đồng bộ. Mọi thay đổi ghi audit `group_sync_config`; các pod khác thấy thay đổi trong tối đa 10 giây.
 
+**Network / Range và loại group (từ 2.12.0)**: group bổ sung đồng bộ cả IP, Network (không rộng hơn /8) và IP Range IPv4; mục chạm IP nội bộ / đặc biệt hoặc safe-list bị bỏ qua cả mục. Khi thêm group, chọn loại **Chặn** (mục chạm whitelist bị bỏ qua) hoặc **Cho phép** (không xét whitelist — đồng bộ sẽ **mở thêm truy cập**). Có thể đổi loại sau; mọi thay đổi ghi audit và báo Infra.
+
 **Nhãn `[SRB-SYNC]` (từ 2.11.0)**: group bổ sung chỉ được đọc / ghi trên firewall mà quản trị firewall đã đặt `[SRB-SYNC]` ở **đầu** Description của group trên WebAdmin; firewall chưa gắn nhãn hiện *Chưa gắn nhãn [SRB-SYNC]* và không tham gia. App không tự gắn nhãn. Mỗi lần đổi danh sách group hoặc áp dụng lên group bổ sung, app gửi thông báo tới email Infra và Teams / Discord (nếu cấu hình).
 
 ### 6.4 Firewall
@@ -792,7 +794,7 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `license_test.py` | Đồng bộ Sophos Central / WatchGuard Cloud qua mock (phân trang, nhiều license / thiết bị, lỗi 401 giữ dữ liệu cũ, trả rỗng không xoá), dòng nhập tay, kế hoạch nhắc theo mốc + không gửi trùng, digest chat theo ngân sách ký tự, bí mật không lộ ở API / log, phân quyền, URL sai host |
 | `chat_notify_test.py` | Kênh Teams / Discord dùng chung: kiểm URL (SSRF), gửi thử, outbox theo kênh, SMTP tắt vẫn gửi chat, lỗi không lộ URL |
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
-| `group_sync_test.py` | Đồng bộ group giữa 3 mock: xem trước đúng hợp / thiếu / bỏ qua, áp dụng chỉ thêm, không thêm lại IP đã bỏ chặn (qua app, trên WebAdmin, ở firewall khác), whitelist đổi sau xem trước, xem trước quá hạn / bị bỏ chặn chen giữa → 409, group ngoài danh sách → 403 + audit, nhãn `[SRB-SYNC]` (thiếu nhãn → `not_tagged`, gỡ nhãn sau xem trước → không ghi, đọc lại trước khi ghi), thông báo Infra, phân quyền, báo cáo không tính là lượt chặn mới, chuỗi băm |
+| `group_sync_test.py` | Đồng bộ group giữa 3 mock: xem trước đúng hợp / thiếu / bỏ qua, áp dụng chỉ thêm, không thêm lại IP đã bỏ chặn (qua app, trên WebAdmin, ở firewall khác), whitelist đổi sau xem trước, xem trước quá hạn / bị bỏ chặn chen giữa → 409, group ngoài danh sách → 403 + audit, nhãn `[SRB-SYNC]` (thiếu nhãn → `not_tagged`, gỡ nhãn sau xem trước → không ghi, đọc lại trước khi ghi), thông báo Infra, Network / Range (lọc mạng đặc biệt, so khớp theo dải, loại Chặn / Cho phép, fail-closed khi tra lỗi), phân quyền, báo cáo không tính là lượt chặn mới, chuỗi băm |
 | `ui_smoke_test.py` | Playwright trên mọi tab: desktop, điện thoại 390px, tooltip, phân quyền giao diện · Tổng quan: mức nghiêm trọng, thẻ lỗi riêng lẻ, Back, không gọi chồng, Readonly không gọi outbox · link có tham số: áp bộ lọc, 1 request, giá trị xấu, XSS, Chặn nhanh không nhận tham số, giữ link qua SSO |
 
 Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che dữ liệu):
@@ -804,6 +806,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.12.0** (10/12/2026) | Đồng bộ group bổ sung mang theo Network (≥ /8) và IP Range IPv4, bỏ qua mục chạm IP nội bộ / đặc biệt / safe-list · loại group *Chặn* / *Cho phép* (whitelist chỉ áp dụng cho group Chặn) · so khớp Range / Network cùng dải là một mục · giữ lại object tên tay đã gỡ trên WebAdmin |
 | **2.11.0** (09/12/2026) | Group đồng bộ bổ sung phải có nhãn `[SRB-SYNC]` ở đầu Description trên firewall (quản trị firewall gắn; preview báo `not_tagged`; đọc lại group trước khi ghi) · thông báo Infra (email + Teams / Discord) khi đổi danh sách group và khi áp dụng lên group bổ sung |
 | **2.10.0** (09/12/2026) | Quản trị viên tự thêm / xoá group đồng bộ trên trang *Đồng bộ group* (lưu DB, kiểm tra tên, audit `group_sync_config`) — nới quy tắc gắn cứng theo yêu cầu chủ sản phẩm; `SCANPORT GROUP` cố định · `policy.py` fail-closed khi không đọc được danh sách · báo cáo / email drift chỉ tính `SCANPORT GROUP` · preview hiện mô tả group trên từng firewall · `PUT /api/group-sync/groups` |
 | **2.9.0** (09/12/2026) | Trang *Đồng bộ group* (quản trị viên): xem trước chênh lệch IP Host Group giữa các firewall rồi áp dụng, chỉ thêm, không xoá · danh sách group được ghi gắn cứng `SYNC_GROUPS_ALLOWED` trong `policy.py` · không thêm lại IP đã bỏ chặn · báo cáo không tính IP đồng bộ là lượt chặn mới · API `/api/group-sync/*` |

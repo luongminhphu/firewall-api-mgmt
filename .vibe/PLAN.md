@@ -1,46 +1,35 @@
 # Mục tiêu
-Giảm hai rủi ro đã chấp nhận ở v2.10.0:
-1. Group bổ sung (khác `SCANPORT GROUP`) chỉ được đọc làm nguồn hoặc ghi khi quản trị firewall đã gắn nhãn `[SRB-SYNC]` vào Description của group trên từng firewall. Đây là kiểm soát hai phía.
-2. Infra được thông báo (Email + Teams / Discord qua outbox) mỗi khi danh sách group đổi và mỗi lượt áp dụng trên group bổ sung.
+Đồng bộ group bổ sung (có nhãn `[SRB-SYNC]`) mang theo cả thành viên **Network** (CIDR < /32) và **IP Range** IPv4, không chỉ IP đơn.
+Quản trị viên khai báo **loại group** (Chặn / Cho phép) khi thêm group, để whitelist chỉ áp dụng cho group Chặn — ví dụ group AKAMAI
+(dùng trong rule cho phép, chứa chính dải Akamai thuộc whitelist) đồng bộ được 6 mạng của nó giữa 3 firewall.
 
 # Ngoài phạm vi
-App tự gắn nhãn lên firewall (không làm: app không được sửa Description). Duyệt hai người. Xác thực lại bằng MFA. `SCANPORT GROUP` không cần nhãn.
+- IPv6 (group IPv6, thành viên IPv6): làm sau — vẫn báo bỏ qua.
+- `SCANPORT GROUP`, chặn nhanh, tự động chặn, bỏ chặn: không đổi (đồng bộ SCANPORT vẫn chỉ IP /32).
+- Xoá thành viên, sửa object đã có, đổi tên object tạo tay.
 
-# Ràng buộc & quyết định
-- D1: `policy.SYNC_TAG: Final = "[SRB-SYNC]"`, Description phải BẮT ĐẦU bằng nhãn (`startswith`, phân biệt hoa thường; C-12).
-  - `policy.has_sync_tag(desc)`.
-  - `SCANPORT GROUP` được miễn.
-- D2: Kiểm tra nhãn ở nhiều lớp:
-  - (a) `check_request`: lệnh `update IPHostGroup` với tên khác `BLOCK_GROUP` phải có `<Description>` chứa nhãn trong chính payload, nếu không thì PolicyViolation.
-  - (b) `set_group_hosts`: `description` truyền vào phải có nhãn với group khác `BLOCK_GROUP`.
-  - (c) Preview: group thiếu nhãn trên một firewall thì `status = "not_tagged"`. Firewall đó không làm nguồn, không làm đích, và preview gắn cờ `incomplete`.
-  - (d) Apply: đọc group live; thiếu nhãn thì lỗi cho firewall đó, không ghi.
-  - App gửi lại nguyên Description đã đọc, không bao giờ tự thêm nhãn.
-- D3: Thông báo Infra qua `notify.outbox.enqueue`.
-  - Kênh email gửi tới `planner.get_cfg(db)["infra_emails"]` (có thì gửi).
-  - Kênh Teams / Discord gửi khi đã cấu hình URL (`notify.chat.get`); xem cách `license/planner.py` enqueue tin chat.
-  - Sự kiện:
-    - `group_sync_config`: thêm / bớt, ai làm, lúc nào.
-    - `group_sync_apply`: chỉ với group bổ sung; ghi group, người xem trước, người áp dụng, số IP đã gắn theo từng firewall, lỗi.
-  - `dedupe_key` duy nhất theo sự kiện (id audit hoặc preview_id + job id).
-  - Lỗi enqueue không làm hỏng thao tác chính: try / except + log.
-- D4: UI.
-  - Hiện trạng thái "Chưa gắn nhãn [SRB-SYNC]".
-  - Card danh sách giải thích: quản trị firewall phải thêm `[SRB-SYNC]` vào Description của group trên WebAdmin.
-- D5: Phiên bản 2.11.0. Không đổi API shape: chỉ thêm giá trị `status` mới (C-09).
-- D6: Sau Gate 1, xem CHALLENGES C-01..C-13 (đọc lại trước Set, chốt nhãn trong `_block_locked`, dedupe theo kênh, tin chat không chứa chuỗi tự do).
+# Ràng buộc & quyết định (người dùng chọn 10/12/2026)
+- D1: Chỉ group bổ sung được đồng bộ Network / Range (nới quy tắc 3 "chỉ chặn /32" cho riêng đồng bộ group bổ sung; chủ sản phẩm duyệt 10/12/2026).
+- D2: Mục chồng lên **bất kỳ** IP private / đặc biệt (loopback, link-local, multicast, reserved…) hoặc safe-list ⇒ bỏ qua **cả mục** (kiểm tra overlap toàn dải, không chỉ địa chỉ đầu như `classify`).
+- D3: Loại group: `block` (mặc định, group cũ coi là block) | `allow`. Group `block`: mục chồng whitelist bị bỏ qua. Group `allow`: không xét whitelist.
+- D4: Giới hạn kích thước: Network prefix < /8 hoặc Range > 2^24 địa chỉ ⇒ bỏ qua ("quá rộng").
+- D5: Lưu loại group ở AppSetting riêng `groupsync.kinds` (JSON `{name: "allow"}`; thiếu = block) — không đổi định dạng `groupsync.groups` đang được `policy.py` đọc fail-closed. Đọc lỗi ⇒ coi mọi group là `block` (an toàn hơn: lọc nhiều hơn).
+- D6: API: `GET /api/group-sync/groups` thêm trường `kinds`; `PUT` nhận thêm `kinds` (tuỳ chọn). Cố ý đổi contract ⇒ ghi lại snapshot `contract_test`.
+- D7: Tên object do app tạo: Network = CIDR (`23.192.0.0/11`, như hiện có), Range = `start-end` (≤ 60 ký tự). `is_app_owned` vẫn đúng vì so với `_host_value`.
+- D8: Thông điệp chat / thông báo Infra giữ nguyên (chỉ số đếm).
+- D9: Đổi loại group (block↔allow) ghi audit `group_sync_config` + thông báo Infra như đổi danh sách.
 
 # Tiêu chí hoàn thành (kiểm chứng được)
-- [ ] `policy_guard_test.py`: update group bổ sung (có trong DB) có Description thiếu nhãn → PolicyViolation, không request nào tới mock; có nhãn → tới mock; `SCANPORT GROUP` không nhãn vẫn được phép.
-- [ ] `group_sync_test.py`:
-  - mock có "SYNC TEST GROUP" thiếu nhãn trên một firewall → preview `not_tagged`, firewall đó không nằm trong plan, IP của nó không vào hợp;
-  - gỡ nhãn sau preview → apply lỗi trên firewall đó, không ghi;
-  - PUT groups và apply group bổ sung tạo thư outbox kind `group_sync_config` / `group_sync_apply` (email khi có infra_emails; chat khi có URL Teams).
-- [ ] `contract_test.py`, `ui_smoke`, `run_all.sh` pass.
+- [ ] `tests/group_sync_test.py`: group bổ sung có Network + Range trên A, thiếu trên B ⇒ preview `missing` chứa CIDR và dải; apply tạo IPHost `HostType=Network` / `IPRange` đúng địa chỉ trên mock B và gắn vào group.
+- [ ] Mạng chồng private (vd `10.0.0.0/7`… hay `172.16.0.0/11`), safe-list, < /8, range quá rộng ⇒ `skipped` có lý do; không tạo object.
+- [ ] Group `block`: mạng chồng whitelist ⇒ bỏ qua; group `allow`: được đồng bộ.
+- [ ] `SCANPORT GROUP`: Network / Range vẫn bị bỏ qua như trước.
+- [ ] `policy_guard_test.py`, `contract_test.py` (snapshot không khoá response group-sync nên không đổi — C-14), `iphostgroup_test.py`, `e2e_changelog_test.py`, `run_all.sh` pass; `group_sync_test` trên PostgreSQL.
 
 # Task
 | ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
 |----|-------|-----------|--------|------------|
-| T-01 | Nhãn SRB-SYNC: policy + iphostgroup + preview / apply + test | — | Cao | done |
-| T-02 | Thông báo Infra qua outbox + test | T-01 | TB | done |
-| T-03 | UI (status, hướng dẫn) + docs + version (Opus) | T-02 | Thấp | done |
+| T-01 | Sophos `_iphost_body` hỗ trợ `IPRange` + mock lưu / trả Start/End, 503 so cả dải | — | Cao | done |
+| T-02 | groupsync: loại group (lưu, API, audit, thông báo), lọc thành viên Network/Range theo D2–D4, preview + apply, test | T-01 | Cao | done |
+| T-03 | UI chọn loại khi thêm group + chip loại + cảnh báo group Cho phép; docs §35, README, CLAUDE.md quy tắc 3, version 2.12.0 | T-02 | TB | done |
+| T-04 | Sửa theo Gate 2 (C-10..C-14) | T-02 | Cao | done |

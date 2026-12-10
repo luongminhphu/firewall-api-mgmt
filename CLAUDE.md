@@ -38,7 +38,7 @@ Chạy cục bộ với mock: README mục 9.
    do quản trị viên nhập trên GUI (chỉ thêm thành viên, kiểm tra tên, phải có nhãn `[SRB-SYNC]` ở đầu Description do quản trị firewall gắn, fail-closed khi không đọc được DB; chủ sản phẩm nới quy tắc 09/12/2026),
    xoá IP Host do app tạo, và `Get` dữ liệu VPN. Chặn nhanh / tự động chặn / bỏ chặn vẫn chỉ `SCANPORT GROUP`. Mở rộng allowlist phải có lý do được chủ sản phẩm duyệt và test trong `policy_guard_test.py`.
 2. **VPN chỉ đọc**: app không bao giờ sửa rule hay user trên firewall.
-3. **Không tự khoá**: safe-list / IP private / IP nội bộ không bao giờ bị chặn; chỉ chặn `/32`; luôn còn ít nhất một quản trị viên.
+3. **Không tự khoá**: safe-list / IP private / IP nội bộ không bao giờ bị chặn; chỉ chặn `/32` (ngoại lệ: đồng bộ group bổ sung được mang Network ≥ /8 và IP Range IPv4, bỏ qua mục chạm mạng đặc biệt / safe-list; chủ sản phẩm duyệt 10/12/2026); luôn còn ít nhất một quản trị viên.
 4. **Tự động chặn giữ đủ 4 lớp kiểm soát** (whitelist, lịch, ngưỡng IP/giờ, công tắc khẩn cấp); chỉ nhận lệnh từ người được ủy quyền
    đích danh, bỏ qua tin đã sửa và lệnh quá cũ.
 5. **Bí mật**: mật khẩu firewall / SMTP, client secret, URL webhook mã hoá AES-256-GCM, không bao giờ trả về client hay ghi log.

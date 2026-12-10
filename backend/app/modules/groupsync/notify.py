@@ -48,19 +48,27 @@ def _msgs(db: Session, *, kind: str, key: str, subject: str, body: str, chat_lin
     return out
 
 
+_KIND_VI = {"allow": "Cho phép", "block": "Chặn"}
+
+
 def config_msgs(db: Session, *, actor: str, added: list[str], removed: list[str], groups: list[str],
-                event_id: str) -> list[dict]:
+                event_id: str, kind_changes: dict[str, str] | None = None) -> list[dict]:
+    kc = kind_changes or {}
+    kc_text = ", ".join(f"{n} → {_KIND_VI[k]}" for n, k in kc.items())
     link = _link(db)
     body = (f"Quản trị viên {actor} đã đổi danh sách group đồng bộ lúc {_now_vn()} (giờ VN).\n\n"
             f"Thêm: {', '.join(added) or '—'}\nBớt: {', '.join(removed) or '—'}\n"
+            + (f"Đổi loại group: {kc_text}\n(group Cho phép không áp dụng whitelist khi đồng bộ)\n" if kc else "") +
             f"Danh sách hiện tại: {', '.join(groups) or '(chỉ SCANPORT GROUP)'}\n\n"
             "Group bổ sung chỉ được ghi khi quản trị firewall đã gắn nhãn [SRB-SYNC] vào Description trên firewall."
             + (f"\nXem chi tiết: {link}" if link else "") + "\n\n(Email tự động — vui lòng không trả lời.)\n")
     lines = ["Đổi danh sách group đồng bộ", f"Người làm: {_safe(actor)}",
              f"Thêm: {_safe(', '.join(added)) or '—'}", f"Bớt: {_safe(', '.join(removed)) or '—'}"]
+    if kc:
+        lines.append(f"Đổi loại: {_safe(kc_text)}")
     return _msgs(db, kind="group_sync_config", key=f"gsync:config:{event_id}",
                  subject="[Đồng bộ group] Đã đổi danh sách group đồng bộ", body=body, chat_lines=lines,
-                 ref={"added": added, "removed": removed})
+                 ref={"added": added, "removed": removed, "kinds": kc})
 
 
 def apply_msgs(db: Session, *, group: str, preview_id: str, creator: str, actor: str, per_fw: dict[str, int],
