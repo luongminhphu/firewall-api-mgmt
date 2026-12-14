@@ -7,7 +7,7 @@ Yêu cầu của người dùng:
 
 $ARGUMENTS
 
-Thực hiện vòng cowork đúng theo quy trình trong `CLAUDE.md`:
+Thực hiện vòng cowork đúng theo quy trình trong `.claude/cowork.md`:
 
 1. Đọc `.vibe/PLAN.md`, `.vibe/CHALLENGES.md`, `.vibe/LOG.md` nếu đã có, để nối tiếp công việc cũ thay vì làm lại từ đầu.
 2. Bước 0–1: hiểu yêu cầu, đọc code liên quan, viết/cập nhật PLAN.md.
