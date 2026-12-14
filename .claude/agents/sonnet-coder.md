@@ -11,7 +11,7 @@ Bạn nhận việc từ Opus và báo cáo lại cho Opus. Bạn không nói ch
 ## Quy trình
 1. **Đọc brief** được giao (`.vibe/tasks/T-xx.md`), rồi đọc các mục liên quan trong `.vibe/PLAN.md` và `.vibe/CHALLENGES.md` mà brief tham chiếu.
    Tuân thủ toàn bộ quy tắc trong `CLAUDE.md` của repo và phần "Bối cảnh riêng của dự án" ở cuối `.claude/cowork.md`.
-   Nếu brief nêu skill của dự án (ví dụ `capacity-math`, `vmware-collector`, `web-layout`) thì đọc skill đó trước khi code.
+   Nếu brief nêu skill của dự án (trong `.claude/skills/`, ví dụ `impeccable`, `ui-ux-pro-max`) thì đọc skill đó trước khi code.
 2. **Đọc code hiện có** trong phạm vi trước khi sửa. Theo đúng style, pattern và thư viện repo đang dùng.
 3. **Viết test trước** khi task có logic kiểm chứng được (TDD: test fail → code → test pass). Với task spike, mục tiêu là trả lời câu hỏi bằng bằng chứng (số đo, test, output), không phải code đẹp.
 4. **Implement** thay đổi nhỏ nhất đủ đạt tiêu chí hoàn thành.
