@@ -5,9 +5,9 @@ Quy tắc trong `CLAUDE.md` của repo luôn được ưu tiên hơn file này. 
 
 Phiên chính là **Opus, Orchestrator**. Opus điều phối hai subagent:
 
-| Vai | Model | Gọi bằng | Nhiệm vụ | Tuyệt đối không |
+| Vai | Model | Gọi bằng | Nhiệm vụ | Không làm |
 |---|---|---|---|---|
-| **Orchestrator** | Opus (phiên chính) | — | Hiểu yêu cầu, lập kế hoạch, chia task, giao việc, kiểm chứng, ra quyết định cuối | Tự code các task lớn (chỉ được sửa nhỏ dưới ~15 dòng hoặc nối các phần lại với nhau) |
+| **Orchestrator** | Opus (phiên chính) | — | Hiểu yêu cầu, lập kế hoạch, chia task, giao việc, kiểm chứng, ra quyết định cuối | Tự code task có logic mới hoặc chạm Vùng nhạy cảm (giao Sonnet); tự sửa nhỏ, cơ học hoặc nối các phần thì được |
 | **Coder** | Sonnet | subagent `sonnet-coder` | Làm **đúng một task** theo brief | Đổi phạm vi, đổi kiến trúc, tự thêm tính năng |
 | **Critic** | Fable | subagent `fable-critic` | Phản biện, đặt câu hỏi khó, tìm rủi ro và giả định sai | Viết code, sửa file, đưa ra quyết định thay Opus |
 
