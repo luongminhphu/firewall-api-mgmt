@@ -7,6 +7,7 @@ from ..xmlutil import _as_list, _esc, build_iphostgroup_xml
 
 
 class IPHostGroupMixin:
+    # _write_timeout() nằm ở IPHostMixin (cùng được trộn vào SophosClient)
     # ------------------------------------------------------------- read: group
     def list_groups(self) -> list[dict]:
         data = self._post("<Get><IPHostGroup></IPHostGroup></Get>")
@@ -63,5 +64,5 @@ class IPHostGroupMixin:
         if needs_tag(name) and not has_sync_tag(description):
             raise GroupPolicyError(f"Group '{name[:80]}' thiếu nhãn {SYNC_TAG} trong Description")
         body = build_iphostgroup_xml(name, hosts, description, ip_family)
-        data = self._post(f'<Set operation="update">{body}</Set>')
+        data = self._post(f'<Set operation="update">{body}</Set>', timeout=self._write_timeout(1))
         return self._entity_status(data, "IPHostGroup")

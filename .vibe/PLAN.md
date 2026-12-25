@@ -1,35 +1,45 @@
 # Mục tiêu
-Đồng bộ group bổ sung (có nhãn `[SRB-SYNC]`) mang theo cả thành viên **Network** (CIDR < /32) và **IP Range** IPv4, không chỉ IP đơn.
-Quản trị viên khai báo **loại group** (Chặn / Cho phép) khi thêm group, để whitelist chỉ áp dụng cho group Chặn — ví dụ group AKAMAI
-(dùng trong rule cho phép, chứa chính dải Akamai thuộc whitelist) đồng bộ được 6 mạng của nó giữa 3 firewall.
+Chặn nhiều IP trên firewall chậm (sự cố XGS 3100, 14 IP, 25/12/2026) không còn báo sai sau timeout: lệnh ghi được chờ lâu hơn,
+timeout thì đọc lại firewall để xác nhận, lần thêm lại báo đúng "mới" khi IP vừa vào group, và lịch sử thay đổi ghi đúng người chặn
+thay vì "Thay đổi ngoài app".
 
 # Ngoài phạm vi
-- IPv6 (group IPv6, thành viên IPv6): làm sau — vẫn báo bỏ qua.
-- `SCANPORT GROUP`, chặn nhanh, tự động chặn, bỏ chặn: không đổi (đồng bộ SCANPORT vẫn chỉ IP /32).
-- Xoá thành viên, sửa object đã có, đổi tên object tạo tay.
+- Bỏ chặn (`_unblock_locked`) timeout: cùng loại vấn đề nhưng để task sau (ghi Deferred).
+- Đổi kích thước lô `SOPHOS_BATCH_SIZE`, chia nhỏ lệnh, thử lại tự động lệnh ghi (không gửi lại lệnh ghi mù).
+- Giao diện: không đổi (chỉ số đếm thay đổi giá trị).
 
-# Ràng buộc & quyết định (người dùng chọn 10/12/2026)
-- D1: Chỉ group bổ sung được đồng bộ Network / Range (nới quy tắc 3 "chỉ chặn /32" cho riêng đồng bộ group bổ sung; chủ sản phẩm duyệt 10/12/2026).
-- D2: Mục chồng lên **bất kỳ** IP private / đặc biệt (loopback, link-local, multicast, reserved…) hoặc safe-list ⇒ bỏ qua **cả mục** (kiểm tra overlap toàn dải, không chỉ địa chỉ đầu như `classify`).
-- D3: Loại group: `block` (mặc định, group cũ coi là block) | `allow`. Group `block`: mục chồng whitelist bị bỏ qua. Group `allow`: không xét whitelist.
-- D4: Giới hạn kích thước: Network prefix < /8 hoặc Range > 2^24 địa chỉ ⇒ bỏ qua ("quá rộng").
-- D5: Lưu loại group ở AppSetting riêng `groupsync.kinds` (JSON `{name: "allow"}`; thiếu = block) — không đổi định dạng `groupsync.groups` đang được `policy.py` đọc fail-closed. Đọc lỗi ⇒ coi mọi group là `block` (an toàn hơn: lọc nhiều hơn).
-- D6: API: `GET /api/group-sync/groups` thêm trường `kinds`; `PUT` nhận thêm `kinds` (tuỳ chọn). Cố ý đổi contract ⇒ ghi lại snapshot `contract_test`.
-- D7: Tên object do app tạo: Network = CIDR (`23.192.0.0/11`, như hiện có), Range = `start-end` (≤ 60 ký tự). `is_app_owned` vẫn đúng vì so với `_host_value`.
-- D8: Thông điệp chat / thông báo Infra giữ nguyên (chỉ số đếm).
-- D9: Đổi loại group (block↔allow) ghi audit `group_sync_config` + thông báo Infra như đổi danh sách.
+# Ràng buộc & quyết định (sửa sau Gate 1)
+- D1: `API_WRITE_TIMEOUT` (mặc định 90s) cho lệnh ghi `Set` IPHost add và `Set` IPHostGroup update. Thực dùng `max(API_TIMEOUT, API_WRITE_TIMEOUT)` (C-06);
+  lô tạo object dùng `max(..., WRITE_SECONDS_PER_ENTITY × số entity)` với `WRITE_SECONDS_PER_ENTITY`=3 (lô 50 ⇒ 150s) (C-03).
+  `Remove` IPHost KHÔNG đổi (bỏ chặn ngoài phạm vi, C-06). Lệnh đọc giữ `API_TIMEOUT`.
+- D2: `add_ip_hosts`: chunk lỗi mã `timeout` ⇒ trả exception cho các entity của chunk đó, **không gửi các chunk sau** (đánh lỗi
+  "Chưa gửi — firewall timeout ở lô trước"); lỗi khác giữ hành vi cũ (ném ra) (C-02).
+- D3: Đối chiếu có chờ, có trần (C-01): các dòng timeout được hỏi lại bằng `get_host(name)` theo vòng, cách `WRITE_CONFIRM_INTERVAL` (5s),
+  tổng tối đa `WRITE_CONFIRM_WAIT` (60s), dừng khi xác nhận đủ hoặc ở **lần đọc lỗi đầu tiên** (C-02). Xác nhận = đi chung nhánh 502 hiện có
+  (có + đúng địa chỉ ⇒ `existed` "Có trên firewall sau timeout, dùng lại"; sai địa chỉ ⇒ lỗi) (C-04). Hết trần ⇒ lỗi với thông điệp riêng
+  "Chưa xác nhận sau timeout — firewall có thể vẫn đang xử lý, quét lại group trước khi chặn lại". Giữ `fw_lock` suốt (giảm Q2).
+- D4: Ghi group lỗi mã `timeout` ⇒ cùng cơ chế vòng chờ với `get_group`; HostList chứa đủ `merged` ⇒ thành công (`changed=True`, changelog người chặn,
+  snapshot). Hết trần / đọc lỗi ⇒ lỗi "chưa xác nhận" như D3.
+- D5: Dòng `existed` (502/503/xác nhận sau timeout) **vừa được gắn vào group** thành công ⇒ `result="added"`, message thêm " · vừa thêm vào group".
+- D6: Không đổi hình dạng response. Giao diện: `groupsync.js` hiện `message` của dòng `added` khi có (C-05). `_block_hints` bỏ qua dòng dùng lại object
+  (code 502/503/timeout) để cache không gán sai mô tả (C-05).
+- D7: Mock: `/_delay?set_delay=&set_tag=&set_mode=` — `set_mode=after` (trễ rồi mới ghi, mặc định), `before` (ghi rồi trễ), `drop` (trễ, không ghi). Test bắt buộc phủ `after`.
+- D8: Biến mới thêm vào `config.py`, `docker-compose.yml`, `deploy/k8s/base/configmap.yaml`, `.env.example`, README (C-06).
 
 # Tiêu chí hoàn thành (kiểm chứng được)
-- [ ] `tests/group_sync_test.py`: group bổ sung có Network + Range trên A, thiếu trên B ⇒ preview `missing` chứa CIDR và dải; apply tạo IPHost `HostType=Network` / `IPRange` đúng địa chỉ trên mock B và gắn vào group.
-- [ ] Mạng chồng private (vd `10.0.0.0/7`… hay `172.16.0.0/11`), safe-list, < /8, range quá rộng ⇒ `skipped` có lý do; không tạo object.
-- [ ] Group `block`: mạng chồng whitelist ⇒ bỏ qua; group `allow`: được đồng bộ.
-- [ ] `SCANPORT GROUP`: Network / Range vẫn bị bỏ qua như trước.
-- [ ] `policy_guard_test.py`, `contract_test.py` (snapshot không khoá response group-sync nên không đổi — C-14), `iphostgroup_test.py`, `e2e_changelog_test.py`, `run_all.sh` pass; `group_sync_test` trên PostgreSQL.
+- [x] `tests/write_timeout_test.py` (env `API_WRITE_TIMEOUT=2 WRITE_SECONDS_PER_ENTITY=0 WRITE_CONFIRM_WAIT=8 WRITE_CONFIRM_INTERVAL=1`):
+  - trễ `Set IPHost` 4s mode `after` ⇒ lần chặn đầu: dòng `added`, IP trong group trên mock, changelog ghi người chặn, không có batch `drift` sau khi quét lại.
+  - trễ `Set IPHostGroup` 4s mode `after` ⇒ lần chặn đầu thành công, changelog người chặn; chặn lại ⇒ `existed`; không `drift`.
+  - mode `drop` ⇒ lỗi "Chưa xác nhận", không báo thành công giả.
+  - trễ 20s (> trần 8s) mode `after` ⇒ lỗi "Chưa xác nhận" sau khoảng ≤ 2 + 8 + vài giây.
+  - object có sẵn ngoài group ⇒ chặn ⇒ `added` "vừa thêm vào group"; object có sẵn trỏ sai IP ⇒ lỗi.
+  - Client: lệnh ghi dùng timeout ghi, lệnh đọc dùng `API_TIMEOUT`.
+- [x] `policy_guard_test.py`, `contract_test.py` (snapshot không đổi), `e2e_changelog_test.py`, `slow_fw_test.py`, `group_sync_test.py`, `run_all.sh` pass.
 
 # Task
 | ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
 |----|-------|-----------|--------|------------|
-| T-01 | Sophos `_iphost_body` hỗ trợ `IPRange` + mock lưu / trả Start/End, 503 so cả dải | — | Cao | done |
-| T-02 | groupsync: loại group (lưu, API, audit, thông báo), lọc thành viên Network/Range theo D2–D4, preview + apply, test | T-01 | Cao | done |
-| T-03 | UI chọn loại khi thêm group + chip loại + cảnh báo group Cho phép; docs §35, README, CLAUDE.md quy tắc 3, version 2.12.0 | T-02 | TB | done |
-| T-04 | Sửa theo Gate 2 (C-10..C-14) | T-02 | Cao | done |
+| T-01 | Config `API_WRITE_TIMEOUT` + client dùng cho lệnh ghi; mock trễ `Set` theo tag (+ chế độ trễ không ghi) | — | Cao | done |
+| T-02 | `ipblock/service.py`: đối chiếu sau timeout (D2, D4), tính `added` khi vừa vào group (D3); test `write_timeout_test.py` | T-01 | Cao | done |
+| T-03 | Docs: architecture.md §36, README (biến môi trường, bảng test, lịch sử 2.12.1), APP_VERSION 2.12.1 | T-02 | Thấp | done |
+| T-04 | Test bổ sung sau Gate 2 (C-07, C-11) | T-02 | Thấp | done |

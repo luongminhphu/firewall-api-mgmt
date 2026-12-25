@@ -214,8 +214,8 @@ try:
     j8 = wait(c.post("/api/group-sync/preview", json={"group": "SCANPORT GROUP", "firewall_ids": [A, Bf]}, headers=H))
     a8 = wait(c.post("/api/group-sync/apply", json={"preview_id": j8["job_id"]}, headers=H))
     s8 = a8["results"][0]
-    chk("C-16: object có sẵn → added 0, existed 1, linked 1, IP7 trong A",
-        s8["summary"]["added"] == 0 and s8["summary"]["existed"] == 1 and s8["linked"] == 1 and IP7 in members(4460), s8)
+    chk("C-16: object có sẵn vừa vào group → added 1 (v2.12.1), linked 1, IP7 trong A",
+        s8["summary"]["added"] == 1 and s8["summary"]["existed"] == 0 and s8["linked"] == 1 and IP7 in members(4460), s8)
     au = c.get("/api/audit", params={"action": "group_sync"}, headers=H).json()["rows"]
     chk("C-16: audit group_sync có linked=1 và result ok",
         any(j8["job_id"][:8] in (x.get("message") or "") and "'linked': 1" in x["message"] and x.get("result") == "ok"

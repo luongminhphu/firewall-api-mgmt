@@ -82,7 +82,8 @@ def _block_hints(results: list[dict], reason: str) -> dict[int, dict]:
     for r in results:
         h = {}
         for row in r.get("rows", []):
-            if row.get("result") == "added" and row.get("object"):
+            # code 502/503/timeout = object dùng lại, mô tả thật trên firewall không phải lý do lần này
+            if row.get("result") == "added" and row.get("object") and row.get("code") not in ("502", "503", "timeout"):
                 v = row.get("value", "")
                 d = derive_host(v) or {}
                 h[row["object"]] = {**d, "name": row["object"], "description": (reason or "")[:255], "derived": False}

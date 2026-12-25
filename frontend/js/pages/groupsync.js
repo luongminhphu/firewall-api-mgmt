@@ -124,7 +124,7 @@ function renderApply(r) {
   const body = (r.results || []).map((f) => {
     const s = f.summary || {};
     const rows = (f.rows || []).map((x) => `<div class="result-row">${resultChip(x.result)} <span class="mono">${esc(x.value)}</span>
-      <span class="result-row__msg">${esc(x.result === "added" ? "Đã tạo object và thêm vào group" : x.message || "")}</span></div>`).join("");
+      <span class="result-row__msg">${esc(x.result === "added" && !["502", "503", "timeout"].includes(x.code) ? "Đã tạo object và thêm vào group" : x.message || "")}</span></div>`).join("");
     return `<div class="result-fw"><div class="result-fw__head"><span>${esc(f.firewall)}</span>
       ${f.ok ? '<span class="chip chip--ok">OK</span>' : '<span class="chip chip--err">Có lỗi</span>'}
       <span class="muted tiny">mới ${s.added || 0} · đã có ${s.existed || 0}${s.error ? ` · lỗi ${s.error}` : ""}</span></div>
