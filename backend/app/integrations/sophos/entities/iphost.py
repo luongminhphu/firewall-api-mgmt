@@ -12,6 +12,10 @@ log = logging.getLogger("sophos")
 
 
 class IPHostMixin:
+    def _write_timeout(self, n: int = 1) -> int:
+        """Timeout cho lệnh ghi chứa n entity (firewall chậm cần lâu hơn lệnh đọc)."""
+        return int(max(self.timeout, settings.API_WRITE_TIMEOUT, settings.WRITE_SECONDS_PER_ENTITY * n))
+
     @staticmethod
     def _host_dict(h: dict) -> dict:
         return {
@@ -98,7 +102,7 @@ class IPHostMixin:
     def add_ip_host(self, name: str, kind: str, value: str, description: str = "") -> OpResult:
         """Tạo IP Host. kind = IP | Network | IPRange. value = '1.2.3.4' hoặc '1.2.3.0/24'."""
         body = self._iphost_body(name, kind, value, description)
-        data = self._post(f'<Set operation="add"><IPHost>{body}</IPHost></Set>')
+        data = self._post(f'<Set operation="add"><IPHost>{body}</IPHost></Set>', timeout=self._write_timeout(1))
         return self._entity_status(data, "IPHost")
 
     def add_ip_hosts(self, items: list[tuple[str, str, str]], description: str = "",
@@ -111,20 +115,33 @@ class IPHostMixin:
         Phản hồi không ghép được (firmware lạ) → tự chuyển sang tạo từng object, không đoán bừa.
         """
         size = max(1, batch_size or settings.SOPHOS_BATCH_SIZE)
-        if size == 1:
-            return [self.add_ip_host(n, k, v, description) for n, k, v in items]
-        out: list[OpResult] = []
+        out: list = []
         for start in range(0, len(items), size):
             chunk = items[start:start + size]
-            body = "".join(
-                f'<IPHost transactionid="t{i}">{self._iphost_body(n, k, v, description)}</IPHost>'
-                for i, (n, k, v) in enumerate(chunk)
-            )
-            data = self._post(f'<Set operation="add">{body}</Set>')
+            try:
+                if size == 1:
+                    out.append(self.add_ip_host(*chunk[0], description))
+                    continue
+                body = "".join(
+                    f'<IPHost transactionid="t{i}">{self._iphost_body(n, k, v, description)}</IPHost>'
+                    for i, (n, k, v) in enumerate(chunk)
+                )
+                data = self._post(f'<Set operation="add">{body}</Set>', timeout=self._write_timeout(len(chunk)))
+            except SophosError as exc:
+                if exc.code != "timeout":
+                    raise
+                # Timeout: firewall có thể vẫn đang ghi lô này — không gửi tiếp các lô sau (bên gọi tự đối chiếu)
+                skipped = SophosError("Chưa gửi — firewall timeout ở lô trước", "not-sent")
+                return out + [exc] * len(chunk) + [skipped] * (len(items) - len(out) - len(chunk))
             mapped = self._batch_status(data, "IPHost", len(chunk))
             if mapped is None:
                 log.warning("Phản hồi batch IPHost không ghép được (%d entity) — tạo từng object", len(chunk))
-                mapped = [self.add_ip_host(n, k, v, description) for n, k, v in chunk]
+                rest = items[start + len(chunk):]
+                sub = self.add_ip_hosts(chunk, description, batch_size=1)
+                if any(isinstance(x, SophosError) and x.code in ("timeout", "not-sent") for x in sub):
+                    skipped = SophosError("Chưa gửi — firewall timeout ở lô trước", "not-sent")
+                    return out + sub + [skipped] * len(rest)
+                mapped = sub
             out.extend(mapped)
         return out
 

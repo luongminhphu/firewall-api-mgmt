@@ -75,13 +75,20 @@ def stats():
     return STATS
 
 
+# Mô phỏng firewall xử lý chậm lệnh <Set>: tag rỗng = mọi lệnh Set, hoặc IPHost / IPHostGroup;
+# mode: after = trễ rồi mới ghi, before = ghi rồi trễ mới trả lời, drop = trễ, KHÔNG ghi, trả lỗi.
+SET_DELAY = {"seconds": 0.0, "tag": "", "mode": "after"}
+
+
 @app.post("/_delay")
-def set_delay(seconds: float = 0, per_request: float | None = None):
+def set_delay(seconds: float = 0, per_request: float | None = None,
+              set_delay: float = 0, set_tag: str = "", set_mode: str = "after"):
     global FULL_DELAY, REQ_DELAY
     FULL_DELAY = seconds
     if per_request is not None:
         REQ_DELAY = per_request
-    return {"delay": FULL_DELAY, "per_request": REQ_DELAY}
+    SET_DELAY.update(seconds=set_delay, tag=set_tag, mode=set_mode)
+    return {"delay": FULL_DELAY, "per_request": REQ_DELAY, "set": dict(SET_DELAY)}
 
 
 @app.post("/_vpn/reset")
@@ -275,8 +282,25 @@ def controller(reqxml: str = Form(default="")):
 
     # ------------------------------------------------------------------ SET
     if "Set" in req:
-        STATS["set_requests"] += 1
         st = req["Set"] or {}
+        sd = SET_DELAY
+        if sd["seconds"] and (not sd["tag"] or sd["tag"] in st):
+            if sd["mode"] == "before":
+                resp = _handle_set(st)
+                time.sleep(sd["seconds"])
+                return resp
+            time.sleep(sd["seconds"])
+            if sd["mode"] == "drop":
+                STATS["set_requests"] += 1
+                return _resp(_status("Request", "500", "Operation dropped (mock)"))
+        return _handle_set(st)
+
+    return _handle_rest(req)
+
+
+def _handle_set(st: dict) -> Response:
+    if True:
+        STATS["set_requests"] += 1
         op = (st.get("@operation") or "add").lower()
 
         if "IPHost" in st:
@@ -320,6 +344,10 @@ def controller(reqxml: str = Form(default="")):
             return _resp(_status("IPHostGroup", code,
                                  f'Host group "{name}" has been updated successfully.'))
 
+    return _resp(_status("Request", "529", "Invalid XML request for entity/entities."))
+
+
+def _handle_rest(req: dict) -> Response:
     # --------------------------------------------------------------- REMOVE
     if "Remove" in req:
         rm = req["Remove"] or {}

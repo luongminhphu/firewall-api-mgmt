@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import logging
+import time
 from contextlib import contextmanager
 
 from sqlalchemy import select
@@ -257,9 +258,18 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
                 all_hosts_cache = cli.get_hosts(timeout=settings.GROUP_SCAN_TIMEOUT)
             return all_hosts_cache
 
+        # Timeout: firewall có thể vẫn ghi xong — hỏi lại theo vòng có trần (chỉ đọc, không gửi lại lệnh ghi)
+        timed_out = [row for (row, _k, _v), res in zip(pending, results)
+                     if isinstance(res, SophosError) and res.code == "timeout"]
+        timed_out_ids = {id(r) for r in timed_out}  # so theo danh tính: hai dòng có thể giống nhau về nội dung
+        _confirm_after_timeout(timed_out, lambda row: _confirm_host(cli, row))
         for (row, _kind, _value), res in zip(pending, results):
             try:
-                _apply_add_result(cli, row, res, all_hosts)
+                if id(row) in timed_out_ids:
+                    if not row["result"]:
+                        row.update(result="error", code="timeout", message=f"{_UNCONFIRMED} ({res})")
+                else:
+                    _apply_add_result(cli, row, res, all_hosts)
             except (SophosError, SophosAuthError) as exc:
                 row.update(result="error", code=getattr(exc, "code", ""), message=str(exc))
             if row["result"] in ("added", "existed"):
@@ -273,6 +283,10 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
     if to_link:
         group_result = _link_to_group(db, fw, cli, rows, to_link, group_hosts, group_desc, group_family,
                                       who=who, reason=reason, source=source, client_ip=client_ip, group=group)
+        if group_result["changed"]:  # object có sẵn nhưng vừa vào group lần này = mới chặn
+            for r in rows:
+                if r["result"] == "existed" and r["object"] in to_link:
+                    r.update(result="added", message=r["message"] + " · vừa thêm vào group")
 
     for r in rows:
         audit(
@@ -313,6 +327,49 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
     }
 
 
+_UNCONFIRMED = ("Chưa xác nhận sau timeout — firewall có thể vẫn đang xử lý, "
+                "bấm Quét lại group trước khi chặn lại")
+
+
+def _reuse_existing(row: dict, cur: dict | None, code: str, ok_msg: str) -> None:
+    """Object đã có trên firewall: dùng lại nếu đúng địa chỉ, ngược lại báo lỗi."""
+    obj = row["object"]
+    cur_val = _host_value(cur) if cur else ""
+    if cur and host_object_name(cur_val) == obj:
+        row.update(result="existed", code=code, message=ok_msg)
+    else:
+        row.update(result="error", code=code,
+                   message=f"Đã có object tên '{obj}' nhưng trỏ tới '{cur_val or '?'}' — không dùng")
+
+
+def _confirm_host(cli: SophosClient, row: dict) -> bool:
+    cur = cli.get_host(row["object"])
+    if not cur:
+        return False
+    _reuse_existing(row, cur, "timeout", "Xác nhận có trên firewall sau timeout")
+    return True
+
+
+def _confirm_after_timeout(keys: list, check) -> None:
+    """Hỏi lại firewall theo vòng (WRITE_CONFIRM_INTERVAL) tới trần WRITE_CONFIRM_WAIT.
+
+    `check(key)` → True khi đã xác nhận. Lỗi đọc đầu tiên → dừng hẳn (không tiếp tục đè lên firewall đang yếu).
+    """
+    deadline = time.monotonic() + settings.WRITE_CONFIRM_WAIT
+    left = list(keys)
+    while left:
+        for k in list(left):
+            if time.monotonic() >= deadline:
+                return
+            try:
+                if check(k):
+                    left.remove(k)
+            except (SophosError, SophosAuthError):
+                return
+        if left:
+            time.sleep(max(0.0, min(settings.WRITE_CONFIRM_INTERVAL, deadline - time.monotonic())))
+
+
 def _apply_add_result(cli: SophosClient, row: dict, res, all_hosts) -> None:
     """Điền kết quả tạo object vào `row` (result/code/message, có thể đổi `object` khi dùng lại object khác)."""
     if isinstance(res, Exception):
@@ -322,13 +379,7 @@ def _apply_add_result(cli: SophosClient, row: dict, res, all_hosts) -> None:
     if res.ok:
         row.update(result="added", code=res.code, message=res.message)
     elif res.code == "502":  # đã có object đúng tên — chỉ dùng lại nếu trỏ đúng địa chỉ
-        cur = cli.get_host(obj)
-        cur_val = _host_value(cur) if cur else ""
-        if cur and host_object_name(cur_val) == obj:
-            row.update(result="existed", code=res.code, message="Object đã tồn tại, dùng lại")
-        else:
-            row.update(result="error", code=res.code,
-                       message=f"Đã có object tên '{obj}' nhưng trỏ tới '{cur_val or '?'}' — không dùng")
+        _reuse_existing(row, cli.get_host(obj), res.code, "Object đã tồn tại, dùng lại")
     elif res.code == "503":  # đã có object khác cùng IP
         found = next((h["name"] for h in all_hosts()
                       if _host_value(h) and host_object_name(_host_value(h)) == obj), None)
@@ -356,18 +407,41 @@ def _link_to_group(db: Session, fw: Firewall, cli: SophosClient, rows: list[dict
                     if r["object"] in to_link:
                         r.update(result="error", message=msg)
                 return {"changed": False, "code": "", "message": msg}
-        gres = cli.set_group_hosts(group, merged, group_desc, group_family)
+        try:
+            gres = cli.set_group_hosts(group, merged, group_desc, group_family)
+        except SophosError as exc:
+            if exc.code != "timeout":
+                raise
+            gres = None  # firewall có thể vẫn ghi xong — đối chiếu bên dưới
     except (SophosError, SophosAuthError, ValueError) as exc:
         for r in rows:
             if r["object"] in to_link:
                 r.update(result="error", message=f"Cập nhật group lỗi: {exc}")
         return {"changed": False, "code": getattr(exc, "code", ""), "message": str(exc)}
-    out = {"changed": gres.ok, "code": gres.code, "message": gres.message}
-    if not gres.ok:
+    if gres is None:
+        confirmed: list[bool] = []
+
+        def group_has_all(g: str) -> bool:
+            cur = cli.get_group(g)
+            if cur and set(merged) <= set(cur["hosts"]):
+                confirmed.append(True)
+            return bool(confirmed)
+
+        _confirm_after_timeout([group], group_has_all)
+        if not confirmed:
+            msg = "Cập nhật group chưa xác nhận sau timeout — firewall có thể vẫn đang xử lý, bấm Quét lại group trước khi chặn lại"
+            for r in rows:
+                if r["object"] in to_link:
+                    r.update(result="error", code="timeout", message=msg)
+            return {"changed": False, "code": "timeout", "message": msg}
+        out = {"changed": True, "code": "timeout", "message": "Đã xác nhận group trên firewall sau timeout"}
+    else:
+        out = {"changed": gres.ok, "code": gres.code, "message": gres.message}
+    if not out["changed"]:
         for r in rows:
             if r["object"] in to_link:
-                r.update(result="error", code=gres.code,
-                         message=f"Tạo object OK nhưng cập nhật group lỗi: {gres.message}")
+                r.update(result="error", code=out["code"],
+                         message=f"Tạo object OK nhưng cập nhật group lỗi: {out['message']}")
         return out
     values = {r["object"]: r["value"] for r in rows}
     out["batch_id"] = changelog.record(

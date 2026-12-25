@@ -387,6 +387,8 @@ ban đầu; quản trị viên chỉnh lại trên giao diện.
 | `SESSION_TTL_HOURS` | Thời hạn phiên (mặc định 8 giờ) |
 | `SAFE_LIST` / `ALLOW_PRIVATE` | Dải **không bao giờ** bị chặn · cho phép chặn IP private (mặc định `false`) |
 | `API_TIMEOUT` / `API_CONNECT_TIMEOUT` | Timeout gọi firewall / timeout kết nối (mặc định 30 / 10 giây) |
+| `API_WRITE_TIMEOUT` / `WRITE_SECONDS_PER_ENTITY` | Timeout lệnh ghi (tạo IP Host, ghi group): lấy `max(API_TIMEOUT, API_WRITE_TIMEOUT, WRITE_SECONDS_PER_ENTITY × số IP trong lệnh)` (mặc định 90 giây / 3 giây mỗi IP) |
+| `WRITE_CONFIRM_WAIT` / `WRITE_CONFIRM_INTERVAL` | Lệnh ghi timeout: đọc lại firewall mỗi N giây, tối đa M giây để xác nhận firewall đã ghi xong (mặc định 60 / 5 giây) |
 | `SOPHOS_BATCH_SIZE` / `FW_PARALLEL` | Số IP Host gộp trong một lệnh (50) / số firewall xử lý song song (4) |
 | `JOB_SYNC_WAIT` | Request chặn/bỏ chặn chờ tối đa N giây (20) rồi chạy nền. Phải **nhỏ hơn** timeout của App Proxy (~85s) và Ingress |
 | `GROUP_CACHE_TTL_MINUTES` / `GROUP_CACHE_DAILY_AT` | Chu kỳ quét đầy đủ IP Host Group (1440 phút) / giờ quét hằng ngày (02:00) |
@@ -794,6 +796,7 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `license_test.py` | Đồng bộ Sophos Central / WatchGuard Cloud qua mock (phân trang, nhiều license / thiết bị, lỗi 401 giữ dữ liệu cũ, trả rỗng không xoá), dòng nhập tay, kế hoạch nhắc theo mốc + không gửi trùng, digest chat theo ngân sách ký tự, bí mật không lộ ở API / log, phân quyền, URL sai host |
 | `chat_notify_test.py` | Kênh Teams / Discord dùng chung: kiểm URL (SSRF), gửi thử, outbox theo kênh, SMTP tắt vẫn gửi chat, lỗi không lộ URL |
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
+| `write_timeout_test.py` | Firewall chậm (mock trễ lệnh ghi): tạo IP Host / ghi group timeout nhưng firewall vẫn ghi xong → app đọc lại và báo thành công, lịch sử ghi đúng người chặn (không thành "Thay đổi ngoài app"); firewall không ghi hoặc quá trần chờ → báo "Chưa xác nhận"; object có sẵn vừa thêm vào group tính là mới; lệnh đọc không dùng timeout ghi |
 | `group_sync_test.py` | Đồng bộ group giữa 3 mock: xem trước đúng hợp / thiếu / bỏ qua, áp dụng chỉ thêm, không thêm lại IP đã bỏ chặn (qua app, trên WebAdmin, ở firewall khác), whitelist đổi sau xem trước, xem trước quá hạn / bị bỏ chặn chen giữa → 409, group ngoài danh sách → 403 + audit, nhãn `[SRB-SYNC]` (thiếu nhãn → `not_tagged`, gỡ nhãn sau xem trước → không ghi, đọc lại trước khi ghi), thông báo Infra, Network / Range (lọc mạng đặc biệt, so khớp theo dải, loại Chặn / Cho phép, fail-closed khi tra lỗi), phân quyền, báo cáo không tính là lượt chặn mới, chuỗi băm |
 | `ui_smoke_test.py` | Playwright trên mọi tab: desktop, điện thoại 390px, tooltip, phân quyền giao diện · Tổng quan: mức nghiêm trọng, thẻ lỗi riêng lẻ, Back, không gọi chồng, Readonly không gọi outbox · link có tham số: áp bộ lọc, 1 request, giá trị xấu, XSS, Chặn nhanh không nhận tham số, giữ link qua SSO |
 
@@ -806,6 +809,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.12.1** (25/12/2026) | Firewall chậm (XGS 3100) không còn báo sai sau timeout: lệnh ghi có timeout riêng (tăng theo số IP), timeout thì đọc lại firewall có trần để xác nhận, lô sau không gửi khi lô trước timeout · IP dùng lại object có sẵn nhưng vừa vào group tính là *mới* · ghi group timeout mà firewall vẫn ghi thì lịch sử ghi đúng người chặn |
 | **2.12.0** (10/12/2026) | Đồng bộ group bổ sung mang theo Network (≥ /8) và IP Range IPv4, bỏ qua mục chạm IP nội bộ / đặc biệt / safe-list · loại group *Chặn* / *Cho phép* (whitelist chỉ áp dụng cho group Chặn) · so khớp Range / Network cùng dải là một mục · giữ lại object tên tay đã gỡ trên WebAdmin |
 | **2.11.0** (09/12/2026) | Group đồng bộ bổ sung phải có nhãn `[SRB-SYNC]` ở đầu Description trên firewall (quản trị firewall gắn; preview báo `not_tagged`; đọc lại group trước khi ghi) · thông báo Infra (email + Teams / Discord) khi đổi danh sách group và khi áp dụng lên group bổ sung |
 | **2.10.0** (09/12/2026) | Quản trị viên tự thêm / xoá group đồng bộ trên trang *Đồng bộ group* (lưu DB, kiểm tra tên, audit `group_sync_config`) — nới quy tắc gắn cứng theo yêu cầu chủ sản phẩm; `SCANPORT GROUP` cố định · `policy.py` fail-closed khi không đọc được danh sách · báo cáo / email drift chỉ tính `SCANPORT GROUP` · preview hiện mô tả group trên từng firewall · `PUT /api/group-sync/groups` |

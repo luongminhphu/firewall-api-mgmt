@@ -81,3 +81,9 @@
 - 09/12/2026: T-01, T-02 xong; Gate 2 T-01 PASS WITH CONCERNS (F1–F4 Minor, đã xử lý); T-03 docs/UI/version 2.11.0.
 - 10/12/2026: bắt đầu v2.12.0 (Network/Range, loại group). Người dùng chọn D1–D4. Nhãn [SRB-SYNC] đã xác nhận giữ nguyên trên Sophos thật (C-13 cũ: đóng).
 - 10/12/2026: v2.12.0 xong: T-01..T-04, Gate 1 + Gate 2 PASS WITH CONCERNS (đã xử lý), run_all 0 lỗi, PostgreSQL group_sync + db_migrate pass.
+- 2026-12-25 11:34 UTC: Bắt đầu v2.12.1 (timeout lệnh ghi XGS 3100). Lưu trữ plan cũ vào archive/2026-12-10-groupsync-network-range. Gate 1.
+- 2026-12-25 11:37 UTC: Gate 1 BLOCK (C-01). Sửa plan: đối chiếu có chờ/trần, timeout theo lô, dừng chunk sau timeout. 1 vòng Gate 1, không gọi vòng 2 (thay đổi đúng hướng Fable gợi ý).
+- 2026-12-25 11:43 UTC: T-01 done (Opus gọn lại add_ip_hosts). iphostgroup/policy_guard/many_ip_job pass. Giao T-02.
+- 2026-12-25 11:54 UTC: T-02 done (Opus đổi message xác nhận, sửa kỳ vọng C-16 group_sync_test theo D5). run_all 0 bộ lỗi. T-03 docs do Opus làm (mechanical). Gate 2 đang chạy.
+- 2026-12-25 11:58 UTC: Gate 2 PASS WITH CONCERNS. Opus sửa F2/F3/F4/F7; giao T-04 (test F1/F5).
+- 2026-12-25 12:14 UTC: T-04 done (đột biến xoá timeout ghi → ca f FAIL). run_all 0 bộ lỗi; PostgreSQL write_timeout + e2e_changelog pass. Đóng v2.12.1.

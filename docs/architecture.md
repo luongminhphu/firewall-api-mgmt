@@ -952,3 +952,19 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Firewall chỉ làm nguồn** (chưa từng là đích) không có snapshot của group bổ sung: mục bị gỡ trên WebAdmin của nguồn sẽ được preview đề xuất thêm lại cho tới khi có snapshot.
 - **Giới hạn đã biết**: hành vi mã 503 (trùng tham số) với Network / Range và tên object chứa `-` cho IPRange chưa kiểm trên Sophos thật — code không dựa vào 503 để tránh trùng. Safe-list mặc định (vd `8.8.8.8`) khiến các mục đó không bao giờ được đồng bộ, kể cả với group *Cho phép*.
 
+
+## 36. Lệnh ghi timeout trên firewall chậm (v2.12.1, 25/12/2026)
+- **Sự cố**: chặn 14 IP trên 3 firewall; XGS 3100 xử lý lệnh tạo IP Host (một lệnh gộp 14 entity) lâu hơn `API_TIMEOUT` 30 giây. App báo lỗi cả loạt trong khi firewall vẫn tạo xong.
+  Lần chặn lại báo "Object đã tồn tại, dùng lại" (đếm là *đã có*) dù lần này mới thêm vào group. Nếu timeout ở bước ghi group mà firewall vẫn ghi, lượt quét sau ghi lịch sử là "Thay đổi ngoài app".
+- **Timeout ghi**: `Set` IPHost add và `Set` IPHostGroup update dùng `max(API_TIMEOUT, API_WRITE_TIMEOUT, WRITE_SECONDS_PER_ENTITY × số entity)` (mặc định 90 giây, 3 giây/entity — lô 50 ≈ 150 giây).
+  Lệnh đọc và `Remove` IPHost giữ `API_TIMEOUT`. Mọi lượt chặn chạy trong job nền nên chờ lâu không làm gateway 504.
+- **Không gửi tiếp**: một lô timeout thì các lô sau không gửi (dòng báo "Chưa gửi — firewall timeout ở lô trước"). Không bao giờ gửi lại lệnh ghi.
+- **Đối chiếu có trần**: dòng timeout được hỏi lại bằng `get_host` theo tên mỗi `WRITE_CONFIRM_INTERVAL` giây, tối đa `WRITE_CONFIRM_WAIT` giây, dừng ở lần đọc lỗi đầu tiên;
+  có và đúng địa chỉ thì đi chung nhánh "dùng lại object" (mã 502). Ghi group timeout thì hỏi lại `get_group`: chứa đủ HostList mới mới coi là thành công và ghi changelog người chặn + snapshot.
+  Không xác nhận được thì báo "Chưa xác nhận sau timeout — bấm Quét lại group trước khi chặn lại". Vòng đối chiếu chạy trong `fw_lock`.
+- **Đếm đúng**: dòng dùng lại object có sẵn mà vừa được gắn vào group thì `result="added"` (" · vừa thêm vào group"); `_after_write` vì vậy làm mới cache cả lượt này.
+  Cache không gán lý do lần này làm mô tả cho object dùng lại.
+- **Mock**: `/_delay?set_delay=&set_tag=IPHost|IPHostGroup&set_mode=after|before|drop` (trễ rồi ghi / ghi rồi trễ / trễ không ghi).
+- **Test**: `tests/write_timeout_test.py`; `group_sync_test.py` đổi kỳ vọng ca object có sẵn (nay là *mới*).
+- **Còn lại (Deferred)**: hết trần mà firewall ghi muộn hơn vẫn có thể sinh "Thay đổi ngoài app"; lệnh ghi còn treo trên firewall sau khi app nhả khoá (rủi ro có từ trước);
+  bỏ chặn timeout chưa đối chiếu. Cần đo trên XGS 3100 thật (thời gian theo số entity, firewall có tuần tự hoá lệnh API không).

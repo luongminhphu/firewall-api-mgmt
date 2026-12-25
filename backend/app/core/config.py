@@ -36,6 +36,13 @@ class Settings:
 
     # Timeout gọi API firewall (giây).
     API_TIMEOUT: int = int(os.getenv("API_TIMEOUT", "30"))
+    # Lệnh GHI (tạo IP Host, ghi IP Host Group) chờ lâu hơn lệnh đọc: XGS 3100 timeout khi tạo 14 IP (25/12/2026) dù firewall vẫn ghi xong.
+    #  Timeout thực dùng = max(API_TIMEOUT, API_WRITE_TIMEOUT, WRITE_SECONDS_PER_ENTITY x số entity trong lệnh).
+    #  Sau timeout, app đọc lại firewall mỗi WRITE_CONFIRM_INTERVAL giây, tối đa WRITE_CONFIRM_WAIT giây để xác nhận.
+    API_WRITE_TIMEOUT: int = int(os.getenv("API_WRITE_TIMEOUT", "90"))
+    WRITE_SECONDS_PER_ENTITY: float = float(os.getenv("WRITE_SECONDS_PER_ENTITY", "3"))
+    WRITE_CONFIRM_WAIT: float = float(os.getenv("WRITE_CONFIRM_WAIT", "60"))
+    WRITE_CONFIRM_INTERVAL: float = float(os.getenv("WRITE_CONFIRM_INTERVAL", "5"))
     # Số IP Host gộp trong một lệnh <Set operation="add"> (mỗi entity có transactionid). 1 = tạo từng object như bản cũ.
     SOPHOS_BATCH_SIZE: int = int(os.getenv("SOPHOS_BATCH_SIZE", "50"))
     # v1.7 — chống 504 khi chặn nhiều IP / nhiều firewall:
@@ -44,7 +51,7 @@ class Settings:
     #  và tiếp tục chạy nền — giao diện hỏi /api/jobs/{id}. Phải nhỏ hơn timeout của App Proxy (~85s) và ingress (60s).
     FW_PARALLEL: int = max(1, int(os.getenv("FW_PARALLEL", "4")))
     JOB_SYNC_WAIT: float = float(os.getenv("JOB_SYNC_WAIT", "20"))
-    JOB_STALE_MINUTES: int = int(os.getenv("JOB_STALE_MINUTES", "15"))
+    JOB_STALE_MINUTES: int = int(os.getenv("JOB_STALE_MINUTES", "30"))  # v2.12.1: lô ghi chậm tới 150 giây
     JOB_RETENTION_DAYS: int = int(os.getenv("JOB_RETENTION_DAYS", "7"))
     # Timeout bắt tay TCP/TLS (giây) — firewall chết/không route thì báo lỗi nhanh, không chờ hết API_TIMEOUT.
     API_CONNECT_TIMEOUT: int = int(os.getenv("API_CONNECT_TIMEOUT", "10"))
@@ -161,7 +168,7 @@ class Settings:
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "").strip()
 
     APP_NAME: str = "Firewall Management"
-    APP_VERSION: str = "2.12.0"
+    APP_VERSION: str = "2.12.1"
 
     @property
     def auth_modes(self) -> list[str]:
