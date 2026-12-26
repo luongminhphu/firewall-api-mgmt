@@ -105,6 +105,10 @@
             <button type="button" role="tab" id="tab-firewalls" aria-controls="panel-firewalls" aria-selected="false" class="tab" data-tab="firewalls"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="20" height="8" x="2" y="2" rx="2"/><rect width="20" height="8" x="2" y="14" rx="2"/><path d="M6 6h.01"/><path d="M6 18h.01"/></svg><span>Firewall</span></button>
           </div>
           <div class="nav-group" role="presentation">
+            <p class="nav-label" aria-hidden="true">Phòng máy chủ</p>
+            <button type="button" role="tab" id="tab-doors" aria-controls="panel-doors" aria-selected="false" class="tab hidden" data-tab="doors"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.6v16.2a1 1 0 0 1-1.2 1L5 20V5.6a2 2 0 0 1 1.5-2l4-1A2 2 0 0 1 13 4.6Z"/></svg><span>Cửa server room</span></button>
+          </div>
+          <div class="nav-group" role="presentation">
             <p class="nav-label" aria-hidden="true">Giám sát</p>
             <button type="button" role="tab" id="tab-changes" aria-controls="panel-changes" aria-selected="false" class="tab" data-tab="changes"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg><span>Lịch sử thay đổi</span></button>
             <button type="button" role="tab" id="tab-audit" aria-controls="panel-audit" aria-selected="false" class="tab" data-tab="audit"><svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg><span>Audit log</span></button>
@@ -390,6 +394,64 @@ Ví dụ:
               </details>
             </div>
           </div>
+        </section>
+
+        <!-- -------------------------------------------------- TAB: DOORS -->
+        <section class="panel" data-panel="doors" id="panel-doors" role="tabpanel" aria-labelledby="tab-doors">
+          <div id="dr-alerts" role="status"></div>
+          <div id="dr-list" class="door-list"></div>
+
+          <div class="card">
+            <div class="card-head">
+              <div><h2>Nhật ký mở / đóng cửa</h2></div>
+              <div class="row row--tight">
+                <button class="btn" id="dr-reload" type="button">Làm mới</button>
+                <button class="btn" id="dr-verify" type="button">Kiểm tra toàn vẹn</button>
+                <a class="btn" id="dr-export" href="#">Xuất CSV</a>
+              </div>
+            </div>
+            <details class="filter-box" data-filter-box>
+              <summary>Lọc <span class="filter-count muted tiny"></span></summary>
+              <div class="filters">
+                <label class="field"><span>Cửa</span><select id="dr-door" class="select"><option value="">Tất cả</option></select></label>
+                <label class="field"><span>Người thực hiện</span><input id="dr-actor" /></label>
+                <label class="field"><span>Lý do / nội dung</span><input id="dr-q" /></label>
+                <label class="field"><span>Từ ngày</span><input id="dr-from" type="date" /></label>
+                <label class="field"><span>Đến ngày</span><input id="dr-to" type="date" /></label>
+              </div>
+            </details>
+            <p id="dr-verify-msg" class="alert hidden" role="status"></p>
+            <div class="table-wrap" tabindex="0" role="region" aria-label="Nhật ký cửa">
+              <table class="table" id="dr-table">
+                <thead><tr><th>Thời gian</th><th>Thao tác</th><th>Cửa</th><th>Người thực hiện</th><th>Lý do</th><th>Kết quả</th></tr></thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+
+          <details class="card" id="dr-config" hidden>
+            <summary><h2 class="door-cfg__title">Cấu hình cửa (quản trị viên)</h2></summary>
+            <form id="dr-form" autocomplete="off">
+              <label class="check"><input type="checkbox" id="dr-enabled" /><span>Cho phép mở cửa từ app (tắt thì app không nhận lệnh mở, vẫn đóng được cửa đang mở)</span></label>
+              <label class="field"><span>Địa chỉ BioStar 2</span><input id="dr-url" placeholder="https://biostar.example.local" /></label>
+              <div class="row row--2">
+                <label class="field"><span>Tài khoản</span><input id="dr-user" autocomplete="off" /></label>
+                <label class="field"><span>Mật khẩu</span><input id="dr-pass" type="password" autocomplete="new-password" /></label>
+              </div>
+              <label class="check"><input type="checkbox" id="dr-tls" checked /><span>Kiểm tra chứng chỉ TLS của máy chủ</span></label>
+              <p id="dr-tls-warn" class="alert alert--warn" hidden>Không kiểm tra chứng chỉ: kết nối có thể bị giả mạo và lộ mật khẩu BioStar.</p>
+              <fieldset class="field">
+                <legend>Danh sách cửa</legend>
+                <div id="dr-doors"></div>
+                <div class="row"><button type="button" class="btn" id="dr-add">Thêm cửa</button></div>
+              </fieldset>
+              <p id="dr-cfg-msg" role="status"></p>
+              <div class="actions">
+                <button type="button" class="btn" id="dr-test">Kiểm tra kết nối</button>
+                <button type="submit" class="btn btn--primary" id="dr-save">Lưu cấu hình</button>
+              </div>
+            </form>
+          </details>
         </section>
 
         <!-- -------------------------------------------------- TAB: CHANGES -->
@@ -1300,6 +1362,8 @@ Ví dụ:
                   <label class="check"><input type="checkbox" id="u-enabled" checked />
                     <span>Đang hoạt động</span></label>
                 </div>
+                <label class="check"><input type="checkbox" id="u-door" />
+                  <span>Được mở / đóng cửa server room</span></label>
                 <div class="row row--2" id="u-pass-row">
                   <label class="field"><span id="u-pass-label">Mật khẩu *</span>
                     <input id="u-pass" type="password" autocomplete="new-password" /></label>

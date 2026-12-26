@@ -169,6 +169,35 @@ call("notify_chat", "GET", "/api/notify/chat", headers=H)
 call("notify_outbox", "GET", "/api/notify/outbox", headers=H)
 call("fw_delete", "DELETE", f"/api/firewalls/{fid}", headers=H)
 
+# --------------------------------------------------------------- cửa server room (mock /_biostar)
+mk = httpx.Client(base_url="http://127.0.0.1:4470/_biostar", timeout=10, trust_env=False)
+mk.post("/_reset")
+call("door_settings_shared_or_unlisted", "PUT", "/api/settings/doors", headers=H, json={}, keep_detail=True)
+c.post("/api/users", headers=H, json={"username": "door.admin", "password": "Matkhau12345", "is_admin": True})
+H = {"X-Auth-Token": c.post("/api/login", json={"user": "door.admin", "password": "Matkhau12345"}).json()["token"]}
+call("door_settings", "GET", "/api/settings/doors", headers=H)
+r, ds = call("door_settings_put", "PUT", "/api/settings/doors", headers=H,
+             json={"enabled": True, "base_url": "http://127.0.0.1:4470/_biostar", "username": "srb-door",
+                   "password": "door-pass", "doors": [{"site": "Site", "name": "Door", "door_id": 11}]})
+call("door_settings_bad_url", "PUT", "/api/settings/doors", headers=H, json={"base_url": "http://x"}, keep_detail=True)
+call("door_settings_test", "POST", "/api/settings/doors/test", headers=H)
+key = ds["doors"][0]["key"]
+c.post("/api/users", headers=H, json={"username": "door.user", "password": "Matkhau12345", "can_door": True})
+D = {"X-Auth-Token": c.post("/api/login", json={"user": "door.user", "password": "Matkhau12345"}).json()["token"]}
+call("door_unlock_no_right", "POST", f"/api/doors/{key}/unlock", headers=H, json={"note": "contract"}, keep_detail=True)
+call("door_unlock_no_note", "POST", f"/api/doors/{key}/unlock", headers=D, json={}, keep_detail=True)
+call("door_unlock", "POST", f"/api/doors/{key}/unlock", headers=D, json={"note": "contract"})
+call("doors", "GET", "/api/doors", headers=D)
+call("door_release", "POST", f"/api/doors/{key}/release", headers=D, json={})
+call("door_mark_not_held", "POST", f"/api/doors/{key}/mark-closed", headers=H, json={"note": "contract"},
+     keep_detail=True)
+c.post(f"/api/doors/{key}/unlock", headers=D, json={"note": "contract"})
+mk.post("/_set", json={"doors": {"11": {"unlocked": False}}})  # đã đóng tại chỗ
+call("door_mark_closed", "POST", f"/api/doors/{key}/mark-closed", headers=H, json={"note": "contract"})
+call("door_events", "GET", "/api/doors/events", headers=D)
+call("door_events_csv", "GET", f"/api/doors/events.csv?token={D['X-Auth-Token']}")
+call("door_events_verify", "GET", "/api/doors/events/verify", headers=D)
+
 # ------------------------------------------------------------------ so sánh
 if RECORD:
     with open(SNAP, "w", encoding="utf-8") as fh:

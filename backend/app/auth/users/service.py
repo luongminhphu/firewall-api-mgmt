@@ -121,6 +121,11 @@ def apply_fields(u: AppUser, payload: dict, creating: bool) -> None:
         u.permission = "write"  # quản trị viên luôn có quyền ghi
     if "enabled" in payload or creating:
         u.enabled = bool(payload.get("enabled", True))
+    if "can_door" in payload or creating:
+        can = payload.get("can_door", False)
+        if not isinstance(can, bool):
+            raise UserError("Quyền mở cửa phải là true hoặc false")
+        u.can_door = can
     if "note" in payload or creating:
         u.note = (payload.get("note") or "").strip()[:500]
     if u.auth_type == "microsoft":

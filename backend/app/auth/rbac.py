@@ -6,8 +6,10 @@ import re
 from fastapi import Depends, Header, HTTPException, Request
 from sqlalchemy.orm import Session
 
+from ..core.audit import audit
 from ..core.config import settings
 from ..core.db import get_session
+from ..core.deps import client_ip_of
 from ..core.security import verify_principal
 
 ROLE_RANK = {"reviewer": -1, "viewer": 0, "operator": 1, "admin": 2}
@@ -36,7 +38,7 @@ def principal(
     if not p:
         raise HTTPException(status_code=401, detail="Chưa đăng nhập hoặc session đã hết hạn")
     out = {"user": p["u"], "name": p.get("n") or p["u"], "role": p["r"], "method": p.get("m", "local"),
-           "managed": False}
+           "managed": False, "can_door": False}
     # Quyền lấy lại từ DB ở MỌI request → khóa / hạ quyền / xóa user có hiệu lực ngay, không chờ token hết hạn.
     if out["method"] != "shared":
         u = um.find(db, out["user"])
@@ -44,7 +46,7 @@ def principal(
             if not u.enabled:
                 raise HTTPException(401, "Tài khoản đã bị khóa — liên hệ quản trị viên")
             out.update(role=u.role, name=u.display_name or out["name"], managed=True,
-                       auth_type=u.auth_type)
+                       auth_type=u.auth_type, can_door=bool(u.can_door))
         elif p.get("s") == "db":
             raise HTTPException(401, "Tài khoản không còn tồn tại — liên hệ quản trị viên")
         elif out["role"] == "reviewer":
@@ -81,3 +83,57 @@ def operator(p: dict = Depends(require("operator"))) -> dict:
 
 def admin(p: dict = Depends(require("admin"))) -> dict:
     return p
+
+
+# ------------------------------------------------------------ cửa server room: quyền riêng can_door (lấy từ DB)
+def door_check(p: dict, db: Session, request: Request, ok: bool, action: str = "",
+               detail: str = "Bạn chưa được cấp quyền dùng chức năng cửa server room này") -> dict:
+    """Từ chối vì quyền → ghi audit rồi 403."""
+    if ok:
+        return p
+    last = request.url.path.rsplit("/", 1)[-1]
+    action = action or {"unlock": "unlock", "release": "release", "mark-closed": "mark_closed"}.get(last, "view")
+    audit(db, action="door." + action, fw=None,
+          target=request.url.path[:200], result="error", message="Từ chối: không có quyền",
+          actor=p["user"][:120], client_ip=client_ip_of(request)[:64])
+    db.commit()
+    raise HTTPException(403, detail)
+
+
+def is_door_operator(p: dict) -> bool:
+    return p["managed"] and p["can_door"]
+
+
+def is_door_closer(p: dict) -> bool:
+    return is_door_operator(p) or (p["managed"] and p["role"] == "admin")
+
+
+def is_door_manager(p: dict) -> bool:
+    """Quản trị viên đích danh (có trong danh sách người dùng, không phải mật khẩu chung)."""
+    return p["managed"] and p["role"] == "admin"
+
+
+def require_managed(p: dict, db: Session, request: Request, action: str) -> None:
+    """Thay đổi liên quan cửa (quyền, người có quyền, cấu hình) cần tài khoản đích danh."""
+    door_check(p, db, request, p["managed"], action,
+               "Thay đổi liên quan cửa server room cần tài khoản quản trị đích danh (có trong danh sách người dùng)")
+
+
+def door_manager(request: Request, p: dict = Depends(principal), db: Session = Depends(get_session)) -> dict:
+    return door_check(p, db, request, is_door_manager(p))
+
+
+def is_door_viewer(p: dict) -> bool:
+    return p["can_door"] or p["role"] == "admin"
+
+
+def door_operator(request: Request, p: dict = Depends(principal), db: Session = Depends(get_session)) -> dict:
+    return door_check(p, db, request, is_door_operator(p))
+
+
+def door_closer(request: Request, p: dict = Depends(principal), db: Session = Depends(get_session)) -> dict:
+    return door_check(p, db, request, is_door_closer(p))
+
+
+def door_viewer(request: Request, p: dict = Depends(principal), db: Session = Depends(get_session)) -> dict:
+    return door_check(p, db, request, is_door_viewer(p))

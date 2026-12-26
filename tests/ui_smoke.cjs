@@ -1001,12 +1001,114 @@ const confirmOk = async (page) => {
       await c4.close();
     }
 
+    // ------------------------------------------------ cửa server room (mock BioStar)
+    {
+      // thay đổi liên quan cửa cần quản trị viên đích danh (có trong danh sách người dùng)
+      const made = await fetch(B + "/api/users", { method: "POST", headers: { "X-Auth-Token": admin, "Content-Type": "application/json" },
+        body: JSON.stringify({ username: "phu.luong@hsc.com.vn", auth_type: "microsoft", is_admin: true }) });
+      chk("cửa: tạo quản trị viên đích danh", made.ok, made.status);
+      const { ctx: c5, page: p5, errors: e5 } = await newPage(browser, { tok: admin });
+      await p5.goto(B + "/#doors");
+      await p5.waitForSelector("#panel-doors.is-active");
+      await p5.waitForSelector("#dr-list .empty");
+      chk("cửa: admin chưa có quyền không có nút mở bấm được",
+        (await p5.$$('#dr-list [data-act="unlock"]:not([disabled])')).length === 0);
+      await p5.click("#dr-config > summary");
+      await p5.fill("#dr-url", "http://127.0.0.1:4470/_biostar");
+      await p5.fill("#dr-user", "srb-door");
+      await p5.fill("#dr-pass", "door-pass");
+      await p5.check("#dr-enabled");
+      await p5.click("#dr-add");
+      await p5.fill('#dr-doors [data-k="site"]', "Site A");
+      await p5.fill('#dr-doors [data-k="name"]', "Cửa 1");
+      await p5.fill('#dr-doors [data-k="door_id"]', "11");
+      await p5.click("#dr-save");
+      await p5.waitForSelector("#dr-cfg-msg.alert--ok");
+      await p5.click("#dr-test");
+      await p5.waitForFunction(() => /ID cửa thấy được: 11/.test(document.querySelector("#dr-cfg-msg").textContent));
+      await p5.waitForSelector("#dr-list [data-door] .door__chips");
+      chk("cửa: chưa cấp quyền → nút Mở cửa tắt kèm lý do", await p5.isDisabled('[data-act="unlock"]')
+        && /chưa được cấp quyền/.test(await p5.textContent('[data-f="hint"]')));
+
+      await tab(p5, "users");
+      await p5.waitForSelector("#u-table tbody tr [data-uact]");
+      await p5.locator("#u-table tbody tr", { hasText: "phu.luong@hsc.com.vn" }).locator('[data-uact="edit"]').click();
+      await p5.check("#u-door");
+      await p5.click('#u-form button[type="submit"]');
+      await p5.waitForFunction(() => /phu\.luong@hsc\.com\.vn[\s\S]*Mở cửa/.test(document.querySelector("#u-table").textContent));
+      chk("người dùng: cấp quyền mở cửa → hiện chip", true);
+
+      await tab(p5, "doors");
+      await p5.waitForFunction(() => /ít nhất 5 ký tự/.test(document.querySelector('#dr-list [data-f="hint"]')?.textContent || ""));
+      await p5.fill("#dr-list textarea", "  abcd  ");
+      chk("cửa: lý do chưa đủ 5 ký tự → nút Mở cửa tắt", await p5.isDisabled('[data-act="unlock"]'));
+      await p5.fill("#dr-list textarea", "Đối tác vào thay ổ cứng, ticket INC-1");
+      chk("cửa: lý do đủ → nút Mở cửa bật", !(await p5.isDisabled('[data-act="unlock"]')));
+      await p5.click("#dr-reload");
+      await p5.waitForTimeout(800);
+      chk("cửa: làm mới không mất chữ đang gõ", /INC-1/.test(await p5.inputValue("#dr-list textarea")));
+      await p5.click('[data-act="unlock"]');
+      await confirmOk(p5);
+      await p5.waitForSelector('#dr-list [data-f="result"].alert--ok');
+      await p5.waitForSelector("#dr-list .door__held");
+      chk("cửa: mở → hiện đang mở kèm lý do, ô lý do được xoá", /INC-1/.test(await p5.textContent(".door__held"))
+        && (await p5.inputValue("#dr-list textarea")) === "");
+      if (process.env.DOOR_SHOT) await p5.screenshot({ path: process.env.DOOR_SHOT, fullPage: true });
+      {
+        const { ctx: c6, page: p6, errors: e6 } = await newPage(browser, { tok: admin, viewport: { width: 390, height: 844 } });
+        await p6.goto(B + "/#doors");
+        await p6.waitForSelector("#dr-list .door__held");
+        await p6.click("#dr-config > summary");
+        const overflow = await p6.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        chk("cửa 390px: đang mở + cấu hình mở không cuộn ngang", overflow <= 1, `lố ${overflow}px`);
+        await p6.click("#dr-config > summary");
+        if (process.env.DOOR_SHOT_M) await p6.screenshot({ path: process.env.DOOR_SHOT_M, fullPage: true });
+        chk("không lỗi JS (cửa, điện thoại)", e6.length === 0, e6.join(" | "));
+        await c6.close();
+      }
+      await p5.click('[data-act="release"]');
+      await p5.waitForSelector("#confirm-dialog[open]");
+      chk("cửa: đóng → hộp xác nhận nhắc khép cánh cửa", /khép cánh cửa/.test(await p5.textContent("#confirm-body")));
+      await confirmOk(p5);
+      await p5.waitForSelector("#dr-list .door__held", { state: "detached" });
+      chk("cửa: đóng → hết trạng thái đang mở", true);
+      const key = await p5.getAttribute("#dr-list [data-door]", "data-door");
+      await p5.click("#panel-doors [data-filter-box] > summary").catch(() => {});
+      if (!(await p5.isVisible("#dr-door"))) await p5.click("#panel-doors [data-filter-box] > summary");
+      await p5.selectOption("#dr-door", key);
+      await p5.waitForFunction(() => document.querySelectorAll("#dr-table tbody tr").length === 2);
+      chk("cửa: nhật ký có hai dòng (mở, đóng)", /Đóng cửa[\s\S]*Mở cửa/.test(await p5.textContent("#dr-table tbody")));
+      await p5.click("#dr-verify");
+      await p5.waitForSelector("#dr-verify-msg.alert--ok");
+
+      chk("cửa: không đang mở → không có nút ghi nhận tại chỗ", !(await p5.isVisible('[data-act="mark-closed"]')));
+      await p5.fill("#dr-list textarea", "Đối tác vào lần hai");
+      await p5.click('[data-act="unlock"]');
+      await confirmOk(p5);
+      await p5.waitForSelector("#dr-list .door__held");
+      await p5.waitForSelector('[data-act="mark-closed"]:visible');
+      chk("cửa: chưa nhập lý do → nút ghi nhận tắt", await p5.isDisabled('[data-act="mark-closed"]'));
+      await p5.fill("#dr-list textarea", "Bảo vệ đã kiểm tra, cửa đã khép");
+      // đã đóng tại chỗ (BioStar không còn báo chốt mở)
+      await fetch("http://127.0.0.1:4470/_biostar/_set", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doors: { 11: { unlocked: false } } }) });
+      await p5.click('[data-act="mark-closed"]');
+      await p5.waitForSelector("#confirm-dialog[open]");
+      chk("cửa: hộp xác nhận nói rõ app không gửi lệnh", /không gửi lệnh/.test(await p5.textContent("#confirm-body")));
+      await confirmOk(p5);
+      await p5.waitForSelector("#dr-list .door__held", { state: "detached" });
+      await p5.waitForFunction(() => /Ghi nhận đã đóng tại chỗ/.test(document.querySelector("#dr-table tbody").textContent));
+      chk("cửa: ghi nhận đã đóng tại chỗ → hết đang mở, có trong nhật ký", true);
+      chk("không lỗi JS (cửa)", e5.length === 0, e5.join(" | "));
+      await c5.close();
+    }
+
     // ------------------------------------------------ điện thoại
     {
       const { ctx: c3, page: p3, errors: e3 } = await newPage(browser, { tok: admin, viewport: { width: 390, height: 844 } });
       await p3.goto(B + "/");
       await p3.waitForSelector("#app:not(.hidden)");
-      for (const t of ["overview", "block", "groups", "firewalls", "changes", "audit", "reports", "vpn", "review", "autoblock", "groupsync", "settings", "users"]) {
+      for (const t of ["overview", "block", "groups", "firewalls", "changes", "audit", "reports", "vpn", "review", "autoblock", "groupsync", "settings", "users", "doors"]) {
         await tab(p3, t);
         await p3.waitForTimeout(250);
         const overflow = await p3.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
