@@ -126,8 +126,8 @@ def smtp_test(request: Request, payload: TestIn = Body(...), db: Session = Depen
         raise AppError(400, "Nhập đúng một địa chỉ nhận thư thử")
     ip = client_ip_of(request)
     try:
-        smtp.send(db, to, "[Firewall Management] Thư thử cấu hình SMTP",
-                  f"Thư thử do {p['user']} gửi từ tab Cài đặt của Firewall Management.\n"
+        smtp.send(db, to, "[Security Operations] Thư thử cấu hình SMTP",
+                  f"Thư thử do {p['user']} gửi từ tab Cài đặt của Security Operations.\n"
                   "Nhận được thư này nghĩa là cấu hình SMTP hoạt động.\n\n(Email tự động — vui lòng không trả lời.)\n")
     except smtp.MailError as exc:
         audit(db, action="smtp_test", fw=None, target=to[0], result="error", message=str(exc), actor=p["user"],
@@ -211,7 +211,7 @@ def chat_test(request: Request, payload: ChatTestIn = Body(...), db: Session = D
     now = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%d/%m/%Y %H:%M:%S")
     err = ""
     try:
-        chat.send(db, payload.channel, f"Firewall Management: tin thử kênh thông báo ({now})")
+        chat.send(db, payload.channel, f"Security Operations: tin thử kênh thông báo ({now})")
     except chat.ChatNotConfigured as exc:
         err = str(exc) if "giải mã" in str(exc) else "Chưa cấu hình webhook cho kênh này"
     except chat.ChatError as exc:

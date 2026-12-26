@@ -1,4 +1,4 @@
-# Firewall Management (tên cũ: SOC Rapid Block) — chặn IP, tự động chặn từ Teams & quản lý quyền VPN trên nhiều Sophos Firewall
+# Security Operations (tên cũ: Firewall Management, SOC Rapid Block) — chặn IP, tự động chặn từ Teams & quản lý quyền VPN trên nhiều Sophos Firewall
 
 Ứng dụng web (FastAPI + HTML5, không build) cho team SOC / NOC / Infra:
 
@@ -330,7 +330,7 @@ kubectl kustomize deploy/k8s/overlays/rancher/ | less        # xem trước
 kubectl apply -k deploy/k8s/overlays/rancher/
 kubectl -n sophos-blocker rollout status statefulset/soc-rapid-block-db
 kubectl -n sophos-blocker rollout status deployment/soc-rapid-block-app
-curl -s https://<host>/api/health     # {"status": "ok", "app": "SOC Rapid Block", "version": "2.2.0"}
+curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.13.1"}
 ```
 
 Có thể làm bằng giao diện: Rancher ▸ **Import YAML**, dán kết quả `kubectl kustomize …`, chọn namespace `sophos-blocker`.
@@ -842,6 +842,7 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.13.1** (26/12/2026) | **Đổi tên app thành Security Operations** (giao diện, email, tin Teams / Discord, báo cáo PDF / Excel). Tên người gửi email đã lưu trong Cài đặt giữ nguyên, quản trị viên tự sửa · rule lọc mail theo tiêu đề `[Firewall Management]` cần đổi sang `[Security Operations]` · tên repo, image, Kubernetes, app Entra không đổi |
 | **2.13.0** (26/12/2026) | Tab *Cửa server room*: mở / đóng cửa từ xa qua BioStar 2, bắt buộc lý do, quyền riêng từng người, nhật ký chuỗi băm + CSV, nhắc đóng qua email mỗi 6 giờ |
 | **2.12.1** (25/12/2026) | Firewall chậm (XGS 3100) không còn báo sai sau timeout: lệnh ghi có timeout riêng (tăng theo số IP), timeout thì đọc lại firewall có trần để xác nhận, lô sau không gửi khi lô trước timeout · IP dùng lại object có sẵn nhưng vừa vào group tính là *mới* · ghi group timeout mà firewall vẫn ghi thì lịch sử ghi đúng người chặn |
 | **2.12.0** (10/12/2026) | Đồng bộ group bổ sung mang theo Network (≥ /8) và IP Range IPv4, bỏ qua mục chạm IP nội bộ / đặc biệt / safe-list · loại group *Chặn* / *Cho phép* (whitelist chỉ áp dụng cho group Chặn) · so khớp Range / Network cùng dải là một mục · giữ lại object tên tay đã gỡ trên WebAdmin |

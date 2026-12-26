@@ -969,7 +969,6 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Còn lại (Deferred)**: hết trần mà firewall ghi muộn hơn vẫn có thể sinh "Thay đổi ngoài app"; lệnh ghi còn treo trên firewall sau khi app nhả khoá (rủi ro có từ trước);
   bỏ chặn timeout chưa đối chiếu. Cần đo trên XGS 3100 thật (thời gian theo số entity, firewall có tuần tự hoá lệnh API không).
 
-
 ## 37. Cửa server room qua BioStar 2 (v2.13.0, 26/12/2026)
 - **Quyết định** (chủ sản phẩm, 26/12/2026): nút mở / đóng trực tiếp, bắt buộc lý do, ghi người thực hiện để đối soát. Chỉ mở / đóng chủ động vì cánh cửa không tự khép; email nhắc đóng mỗi 6 giờ nếu cửa vẫn mở.
 - **Điểm chặn duy nhất**: `integrations/biostar/policy.py` chỉ cho 5 thao tác (login, logout, status, unlock, release) và chỉ ID cửa đã khai báo. Client không theo redirect, không gửi lại lệnh.
@@ -980,3 +979,8 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Lối thoát khi BioStar không trả lời**: quản trị viên đích danh *Ghi nhận đã đóng tại chỗ* (lý do bắt buộc, chỉ ghi nhật ký). Khi còn cửa mở thì không đổi được cửa đó, máy chủ hay tài khoản.
 - **Chưa kiểm chứng**: mọi thử nghiệm dùng mock. Cú pháp `unlock` / `release`, trường `status`, việc đăng nhập trùng phiên và chính sách khoá tài khoản phải thử trên BioStar thật, có người tại chỗ (README 6.12).
 - **Deferred**: xác thực lại trước khi mở, giới hạn thời gian mở tối đa, tách quyền mở và quyền đóng.
+
+## 38. Đổi tên app thành Security Operations (v2.13.1, 26/12/2026)
+
+- App đã vượt phạm vi firewall (VPN, license, rà soát) nên chủ sản phẩm đổi tên hiển thị *Firewall Management* → *Security Operations*: giao diện, email, tin chat, PDF / Excel, `/api/health`.
+- **Giữ nguyên**: tên repo, image, Kubernetes, app Entra, nhãn `type` trong file bằng chứng Teams, dữ liệu đã ghi (lịch sử drift cũ vẫn mang tên cũ, sửa sẽ gãy chuỗi băm), `from_name` SMTP đã lưu.

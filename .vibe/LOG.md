@@ -94,3 +94,4 @@
 - 26/12: T-06 xong; doors 111 (SQLite + PostgreSQL), users, contract, ui_smoke đạt; chạy lại 7 bộ liên quan. Đóng plan v2.13.0.
 - 26/12: chỉnh khoảng trống tab cửa (một cửa rộng cả hàng, form cấu hình đều khoảng cách). Bỏ qua Gate: chỉ đổi giao diện.
 - 26/12: chuyển cấu hình cửa / BioStar sang Cài đặt › Cửa server room (chủ sản phẩm yêu cầu). Bỏ qua Gate: chỉ đổi vị trí giao diện, API không đổi.
+- 2026-12-26 Người dùng: đổi tên app Firewall Management → Security Operations (v2.13.1). Bỏ qua Gate 1 (đổi chữ đơn giản), Opus thay chữ trong backend/frontend; giữ nhãn type file bằng chứng Teams, tên repo/image/k8s/Entra, tài liệu lịch sử.

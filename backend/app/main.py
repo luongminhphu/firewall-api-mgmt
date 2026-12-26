@@ -1,4 +1,4 @@
-"""Firewall Management — tạo app FastAPI: lifespan, middleware, mount router, phục vụ frontend tĩnh.
+"""Security Operations — tạo app FastAPI: lifespan, middleware, mount router, phục vụ frontend tĩnh.
 
 Nghiệp vụ nằm ở modules/*, xác thực ở auth/*, hạ tầng ở core/*, firewall ở integrations/sophos
 (docs/architecture.md §3).
