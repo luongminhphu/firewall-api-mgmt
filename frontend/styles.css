@@ -1105,3 +1105,26 @@ button.block-sum { border: 0; background: none; padding: 0; font-family: inherit
 .ov-card--warn b { color: var(--warn); }
 .ov-card--ok b { color: var(--text); }
 .ov-card--unk b { color: var(--text-muted); }
+
+/* Cửa server room */
+.door-list { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.door__info, .door__act { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+.door__act { margin-top: auto; }
+@media (min-width: 900px) { /* chỉ một cửa: thẻ rộng cả hàng, chia hai cột cho khỏi trống */
+  .door:only-child { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); }
+  .door:only-child .door__act { margin-top: 0; }
+}
+.door { gap: var(--s2); overflow-wrap: anywhere; }
+.door .field, .door .row, .door .alert { margin-top: 0; }
+.door textarea { font-family: var(--font-sans); }
+.door__chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.door__chips .chip { height: auto; min-height: 22px; padding-block: var(--s1); white-space: normal; line-height: 1.3; }
+.door__chips + *, .door [data-f="status"] > * + * { margin-top: var(--s2); }
+.door__held { border-width: 2px; }
+.door-log__note { min-width: 200px; overflow-wrap: anywhere; }
+.door-row > .field { flex: 1 1 160px; }
+/* vùng role="status" rỗng: rời khỏi lưới để không để lại khoảng trống, vẫn còn cho trình đọc màn hình */
+#panel-doors [role="status"]:empty, #dr-cfg-msg:empty { position: absolute; }
+#dr-alerts > .alert:first-child { margin-top: 0; }
+#dr-form { display: grid; gap: var(--s4); }
+#dr-form > *, #dr-form .field, .door-row:first-child { margin: 0; }

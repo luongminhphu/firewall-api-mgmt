@@ -12,7 +12,8 @@ from ...core.config import settings
 from ...core.db import get_session
 from ...core.deps import client_ip_of
 from ...core.models import AppUser
-from ..rbac import admin, principal
+from ...modules.doors import service as doors
+from ..rbac import admin, principal, require_managed
 from . import service as um
 
 router = APIRouter()
@@ -23,6 +24,10 @@ def _get_user(db: Session, uid: int) -> AppUser:
     if not u:
         raise HTTPException(404, f"Không tìm thấy người dùng id={uid}")
     return u
+
+
+def _door_log(db: Session, request: Request, p: dict, note: str):
+    doors.admin_event(db, "permission", note, p, client_ip_of(request))
 
 
 def _user_audit(db: Session, request: Request, actor: str, target: str, msg: str, result: str = "ok"):
@@ -41,6 +46,8 @@ def list_users(db: Session = Depends(get_session), p: dict = Depends(admin)):
 @router.post("/api/users")
 def create_user(request: Request, payload: dict = Body(...), db: Session = Depends(get_session),
                 p: dict = Depends(admin)):
+    if payload.get("can_door") not in (None, False):
+        require_managed(p, db, request, "permission")
     try:
         username = um.norm_username(payload.get("username") or "")
         if um.find(db, username):
@@ -54,11 +61,13 @@ def create_user(request: Request, payload: dict = Body(...), db: Session = Depen
     except um.UserError as exc:
         raise HTTPException(400, str(exc)) from exc
     db.add(u)
-    db.commit()
     _user_audit(db, request, p["user"], username,
                 f"Tạo người dùng · {u.auth_type} · quyền {u.permission}{' · quản trị' if u.is_admin else ''}"
-                f"{'' if u.enabled else ' · đang khóa'}")
-    db.commit()
+                f"{'' if u.enabled else ' · đang khóa'}{' · mở cửa server room' if u.can_door else ''}")
+    if u.can_door:  # dòng quyền commit cùng thay đổi người dùng
+        _door_log(db, request, p, f"Tạo người dùng {username} với quyền mở cửa")
+    else:
+        db.commit()
     return u.to_dict()
 
 
@@ -66,6 +75,8 @@ def create_user(request: Request, payload: dict = Body(...), db: Session = Depen
 def update_user(uid: int, request: Request, payload: dict = Body(...), db: Session = Depends(get_session),
                 p: dict = Depends(admin)):
     u = _get_user(db, uid)
+    if u.can_door or payload.get("can_door") not in (None, False):
+        require_managed(p, db, request, "permission")
     before = u.to_dict()
     is_self = u.username == p["user"]
     try:
@@ -86,14 +97,25 @@ def update_user(uid: int, request: Request, payload: dict = Body(...), db: Sessi
         db.rollback()
         raise HTTPException(400, str(exc)) from exc
     u.updated_at = dt.datetime.now(dt.timezone.utc)
-    db.commit()
     after = u.to_dict()
     changes = [f"{k}: {before[k]} → {after[k]}" for k in ("display_name", "auth_type", "permission", "is_admin",
-                                                         "enabled", "note") if before[k] != after[k]]
+                                                         "enabled", "can_door", "note") if before[k] != after[k]]
     if payload.get("password"):
         changes.append("đặt lại mật khẩu")
     _user_audit(db, request, p["user"], u.username, "Sửa người dùng · " + ("; ".join(changes) or "không đổi"))
-    db.commit()
+    door_changes = []
+    if before["can_door"] != after["can_door"]:
+        door_changes.append("cấp quyền mở cửa" if after["can_door"] else "thu quyền mở cửa")
+    # quản trị viên tự cấp được quyền mở cửa → chiếm tài khoản của họ cũng phải để lại dấu trong chuỗi
+    if any(x[k] for x in (before, after) for k in ("can_door", "is_admin")):
+        if payload.get("password"):
+            door_changes.append("đặt lại mật khẩu")
+        if before["auth_type"] != after["auth_type"]:
+            door_changes.append(f"đổi loại đăng nhập {before['auth_type']} → {after['auth_type']}")
+    if door_changes:
+        _door_log(db, request, p, f"Người dùng {u.username}: {', '.join(door_changes)}")
+    else:
+        db.commit()
     return after
 
 
@@ -104,11 +126,15 @@ def delete_user(uid: int, request: Request, db: Session = Depends(get_session), 
         raise HTTPException(400, "Không thể tự xóa tài khoản của chính mình")
     if u.is_admin and u.enabled and um.count_admins(db, exclude_id=u.id) == 0:
         raise HTTPException(400, "Phải còn ít nhất một quản trị viên đang hoạt động")
-    name = u.username
+    name, had_door = u.username, bool(u.can_door)
+    if had_door:
+        require_managed(p, db, request, "permission")
     db.delete(u)
-    db.commit()
     _user_audit(db, request, p["user"], name, "Xóa người dùng — các phiên đăng nhập của tài khoản này bị vô hiệu ngay")
-    db.commit()
+    if had_door:
+        _door_log(db, request, p, f"Xóa người dùng {name} đang có quyền mở cửa")
+    else:
+        db.commit()
     return {"deleted": name}
 
 

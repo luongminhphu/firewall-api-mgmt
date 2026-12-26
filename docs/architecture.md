@@ -968,3 +968,15 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Test**: `tests/write_timeout_test.py`; `group_sync_test.py` đổi kỳ vọng ca object có sẵn (nay là *mới*).
 - **Còn lại (Deferred)**: hết trần mà firewall ghi muộn hơn vẫn có thể sinh "Thay đổi ngoài app"; lệnh ghi còn treo trên firewall sau khi app nhả khoá (rủi ro có từ trước);
   bỏ chặn timeout chưa đối chiếu. Cần đo trên XGS 3100 thật (thời gian theo số entity, firewall có tuần tự hoá lệnh API không).
+
+
+## 37. Cửa server room qua BioStar 2 (v2.13.0, 26/12/2026)
+- **Quyết định** (chủ sản phẩm, 26/12/2026): nút mở / đóng trực tiếp, bắt buộc lý do, ghi người thực hiện để đối soát. Chỉ mở / đóng chủ động vì cánh cửa không tự khép; email nhắc đóng mỗi 6 giờ nếu cửa vẫn mở.
+- **Điểm chặn duy nhất**: `integrations/biostar/policy.py` chỉ cho 5 thao tác (login, logout, status, unlock, release) và chỉ ID cửa đã khai báo. Client không theo redirect, không gửi lại lệnh.
+- **Kết quả**: đọc trạng thái trước lệnh (mất kết nối, báo động cháy, khoá khẩn cấp hoặc thiếu cờ thì không gửi), gửi một lần, đọc lại để xác nhận. `confirmed` / `sent` / `error` (chắc chắn chưa thực hiện) / `unknown`. Đóng cửa chỉ `confirmed` khi chốt đã khoá và cánh không mở.
+- **Nhật ký** `door_events`: dòng `request` commit trước khi gửi lệnh (không ghi được thì không gửi), dòng `result` sau đó, dòng `admin` cho đổi quyền / cấu hình; nối chuỗi băm. Trạng thái "đang mở" suy từ nhật ký; lệnh mở thiếu kết quả (pod chết) tính là đang mở.
+- **Quyền**: cột `app_users.can_door`, mặc định false, tách khỏi vai trò. Đọc lại từ DB trong khoá ngay trước khi gửi. Mật khẩu chung không mở được cửa, không đổi được quyền hay cấu hình cửa.
+- **Nhiều pod**: khoá `door:{key}` cho từng cửa rồi `door:config`; lệnh thứ hai trên cùng cửa nhận 409. Job `door-remind` chạy 5 phút / lần, thư dedupe theo mốc 6 giờ; cửa đã khoá ngoài app thì tự kết thúc (đọc lại trong khoá).
+- **Lối thoát khi BioStar không trả lời**: quản trị viên đích danh *Ghi nhận đã đóng tại chỗ* (lý do bắt buộc, chỉ ghi nhật ký). Khi còn cửa mở thì không đổi được cửa đó, máy chủ hay tài khoản.
+- **Chưa kiểm chứng**: mọi thử nghiệm dùng mock. Cú pháp `unlock` / `release`, trường `status`, việc đăng nhập trùng phiên và chính sách khoá tài khoản phải thử trên BioStar thật, có người tại chỗ (README 6.12).
+- **Deferred**: xác thực lại trước khi mở, giới hạn thời gian mở tối đa, tách quyền mở và quyền đóng.

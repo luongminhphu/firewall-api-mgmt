@@ -164,6 +164,7 @@ Luôn chạy `policy_guard_test.py` và `contract_test.py` khi chạm backend. C
 ## Vùng nhạy cảm (task chạm vào đây = rủi ro Cao, bắt buộc Gate 2)
 - **Ghi lên firewall**: `integrations/sophos/` (đặc biệt `policy.py`, `client.py`, `entities/iphost*.py`, `naming.py`), `modules/ipblock/`.
 - **Tự động chặn**: `modules/autoblock/` (ủy quyền người gửi, parser lệnh, lịch, whitelist, ngưỡng IP/giờ, công tắc khẩn cấp, trả lời Teams).
+- **Cửa server room**: `integrations/biostar/`, `modules/doors/` (lệnh cửa thật, quyền `can_door`, nhật ký chuỗi băm).
 - **Auth & quyền**: `auth/` (OIDC, header SSO, RBAC, tài khoản riêng), `core/security.py`, `core/deps.py`.
 - **Toàn vẹn & bí mật**: `core/hashchain.py`, `core/audit.py`, bằng chứng tin Teams, mã hoá AES-256-GCM, `integrations/sophos/sanitize.py`.
 - **DB**: `core/models.py`, `core/db.py` (tự thêm cột khi khởi động, `db_migrate_test.py`).

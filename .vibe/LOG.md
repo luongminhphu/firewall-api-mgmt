@@ -87,3 +87,10 @@
 - 2026-12-25 11:54 UTC: T-02 done (Opus đổi message xác nhận, sửa kỳ vọng C-16 group_sync_test theo D5). run_all 0 bộ lỗi. T-03 docs do Opus làm (mechanical). Gate 2 đang chạy.
 - 2026-12-25 11:58 UTC: Gate 2 PASS WITH CONCERNS. Opus sửa F2/F3/F4/F7; giao T-04 (test F1/F5).
 - 2026-12-25 12:14 UTC: T-04 done (đột biến xoá timeout ghi → ca f FAIL). run_all 0 bộ lỗi; PostgreSQL write_timeout + e2e_changelog pass. Đóng v2.12.1.
+- 2026-12-26 03:56 UTC: Bắt đầu v2.13.0 (cửa server room, BioStar 2). Lưu trữ plan cũ vào archive/2026-12-25-write-timeout. Gate 1.
+- 2026-12-26 03:59 UTC: Gate 1 BLOCK (C-01, C-02) → sửa plan D9–D12. Không gọi vòng 2: các Blocker xử lý theo hướng Fable gợi ý. Tham chiếu connector BioStar của infra-ops. Giao T-01.
+- 2026-12-26 04:03 UTC: T-01 done; Opus sửa: cờ không đọc được → không gửi lệnh, status không đòi Response.code, mã lỗi mà cửa đã mở → unknown. Giao T-02.
+- 26/12: run_all sau T-05: 40 bộ, 0 lỗi. Gate 2 vòng 2 xong, còn T-06.
+- 26/12: T-06 xong; doors 111 (SQLite + PostgreSQL), users, contract, ui_smoke đạt; chạy lại 7 bộ liên quan. Đóng plan v2.13.0.
+- 26/12: chỉnh khoảng trống tab cửa (một cửa rộng cả hàng, form cấu hình đều khoảng cách). Bỏ qua Gate: chỉ đổi giao diện.
+- 26/12: chuyển cấu hình cửa / BioStar sang Cài đặt › Cửa server room (chủ sản phẩm yêu cầu). Bỏ qua Gate: chỉ đổi vị trí giao diện, API không đổi.
