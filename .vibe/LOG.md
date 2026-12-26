@@ -87,3 +87,4 @@
 - 2026-12-25 11:54 UTC: T-02 done (Opus đổi message xác nhận, sửa kỳ vọng C-16 group_sync_test theo D5). run_all 0 bộ lỗi. T-03 docs do Opus làm (mechanical). Gate 2 đang chạy.
 - 2026-12-25 11:58 UTC: Gate 2 PASS WITH CONCERNS. Opus sửa F2/F3/F4/F7; giao T-04 (test F1/F5).
 - 2026-12-25 12:14 UTC: T-04 done (đột biến xoá timeout ghi → ca f FAIL). run_all 0 bộ lỗi; PostgreSQL write_timeout + e2e_changelog pass. Đóng v2.12.1.
+- 2026-12-26 Người dùng: đổi tên app Firewall Management → Security Operations (v2.12.2). Bỏ qua Gate 1 (đổi chữ đơn giản), Opus thay chữ trong backend/frontend; giữ nhãn type file bằng chứng Teams, tên repo/image/k8s/Entra, tài liệu lịch sử.

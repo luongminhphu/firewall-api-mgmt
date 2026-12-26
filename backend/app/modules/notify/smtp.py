@@ -28,7 +28,7 @@ KEY = "smtp.settings"
 SECURITY = ("none", "starttls", "ssl")
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
 DEFAULTS = {"enabled": False, "host": "", "port": 25, "security": "starttls", "verify_tls": True, "username": "",
-            "password_enc": "", "from_addr": "", "from_name": "Firewall Management"}
+            "password_enc": "", "from_addr": "", "from_name": "Security Operations"}
 
 
 class MailError(Exception):

@@ -663,7 +663,7 @@ def draft_xlsx(db: Session, cid: int, scope: str) -> tuple[str, bytes]:
         dv.add(f"F{hdr + 1}:F{last}")
         ws.add_data_validation(dv)
     now = dt.datetime.now(dt.timezone.utc).astimezone(VN_TZ).strftime("%d/%m/%Y %H:%M")
-    put(f"A{last + 2}", f"Lập bởi Firewall Management lúc {now} (giờ Việt Nam)", F(9, False, MUTE))
+    put(f"A{last + 2}", f"Lập bởi Security Operations lúc {now} (giờ Việt Nam)", F(9, False, MUTE))
 
     ws.freeze_panes = ws.cell(row=hdr + 1, column=1)
     ws.auto_filter.ref = f"A{hdr}:G{last}"

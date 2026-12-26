@@ -73,7 +73,7 @@ def plan(rows: list[dict], cfg: dict, recipients: list[str], chat_ok: dict, toda
     if not groups:
         return []
 
-    foot = ("\nFirewall Management chỉ đọc license — gia hạn do Infra thực hiện với hãng / nhà phân phối."
+    foot = ("\nSecurity Operations chỉ đọc license — gia hạn do Infra thực hiện với hãng / nhà phân phối."
             + (f"\nXem chi tiết: {app_url}/#licenses" if app_url else ""))
     items = []  # (khóa email, nhóm, tiêu đề, thân, ref, kind)
     for (vendor, serial, end, mark, expired), pk in sorted(groups.items(), key=lambda kv: (kv[0][2], kv[0][0], kv[0][1])):

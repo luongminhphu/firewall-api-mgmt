@@ -968,3 +968,8 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Test**: `tests/write_timeout_test.py`; `group_sync_test.py` đổi kỳ vọng ca object có sẵn (nay là *mới*).
 - **Còn lại (Deferred)**: hết trần mà firewall ghi muộn hơn vẫn có thể sinh "Thay đổi ngoài app"; lệnh ghi còn treo trên firewall sau khi app nhả khoá (rủi ro có từ trước);
   bỏ chặn timeout chưa đối chiếu. Cần đo trên XGS 3100 thật (thời gian theo số entity, firewall có tuần tự hoá lệnh API không).
+
+### 36.1 Đổi tên app thành Security Operations (v2.12.2, 26/12/2026)
+
+- App đã vượt phạm vi firewall (VPN, license, rà soát) nên chủ sản phẩm đổi tên hiển thị *Firewall Management* → *Security Operations*: giao diện, email, tin chat, PDF / Excel, `/api/health`.
+- **Giữ nguyên**: tên repo, image, Kubernetes, app Entra, nhãn `type` trong file bằng chứng Teams, dữ liệu đã ghi (lịch sử drift cũ vẫn mang tên cũ, sửa sẽ gãy chuỗi băm), `from_name` SMTP đã lưu.
