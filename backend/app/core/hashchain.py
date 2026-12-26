@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import threading
+from collections import namedtuple
 from typing import Iterable
 
 from sqlalchemy import desc, select, text
@@ -26,8 +27,7 @@ def digest(row) -> str:
 
 
 def last_hash(db: Session, model) -> str:
-    row = db.scalars(select(model).order_by(desc(model.id)).limit(1)).first()
-    return row.row_hash if row else ""
+    return db.scalar(select(model.row_hash).order_by(desc(model.id)).limit(1)) or ""
 
 
 def append(db: Session, model, rows: Iterable) -> None:
@@ -58,14 +58,19 @@ def append(db: Session, model, rows: Iterable) -> None:
 def verify(db: Session, model) -> dict:
     prev = ""
     count = 0
-    for row in db.scalars(select(model).order_by(model.id)).yield_per(500):
-        count += 1
-        if row.prev_hash != prev:
-            return {"ok": False, "checked": count, "broken_at": row.id,
-                    "message": f"Chuỗi băm đứt tại bản ghi #{row.id}: có bản ghi trước đó bị xóa hoặc chèn"}
-        if digest(row) != row.row_hash:
-            return {"ok": False, "checked": count, "broken_at": row.id,
-                    "message": f"Bản ghi #{row.id} đã bị sửa sau khi ghi"}
-        prev = row.row_hash
+    # Đọc Row thay vì dựng đối tượng ORM (nhanh hơn nhiều); công thức băm vẫn là hash_payload của chính model
+    stmt = select(*model.__table__.columns).order_by(model.id).execution_options(yield_per=2000)
+    with db.execute(stmt) as rows:
+        # namedtuple: hash_payload đọc hàng chục thuộc tính mỗi dòng, trên Row chậm gấp rưỡi
+        make = namedtuple("ChainRow", rows.keys())._make
+        for row in map(make, rows):
+            count += 1
+            if row.prev_hash != prev:
+                return {"ok": False, "checked": count, "broken_at": row.id,
+                        "message": f"Chuỗi băm đứt tại bản ghi #{row.id}: có bản ghi trước đó bị xóa hoặc chèn"}
+            if hashlib.sha256(model.hash_payload(row).encode()).hexdigest() != row.row_hash:
+                return {"ok": False, "checked": count, "broken_at": row.id,
+                        "message": f"Bản ghi #{row.id} đã bị sửa sau khi ghi"}
+            prev = row.row_hash
     return {"ok": True, "checked": count, "broken_at": None,
             "message": f"Toàn vẹn: {count} bản ghi, chuỗi băm khớp"}

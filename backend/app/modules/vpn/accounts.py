@@ -10,6 +10,7 @@ import datetime as dt
 import json
 import logging
 import time
+from functools import lru_cache
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -48,12 +49,15 @@ def compute_access(users: list[dict], groups: list[dict], ssl: list[dict], ipsec
     ssl_members = {low(m) for p in ssl for m in p["members"]}
     ipsec_allowed = {low(u) for c in ipsec if low(c.get("connection_type") or "") == "remoteaccess"
                      for u in c["allowed_users"]}
+    groups_of: dict[str, set[str]] = {}  # user → nhóm, dựng một lần
+    for g, mem in members_of.items():
+        for m in mem:
+            groups_of.setdefault(m, set()).add(g)
+    names = {low(g["name"]): g["name"] for g in groups}
     out = []
     for u in users:
         key = low(u["username"])
-        ugroups = sorted({g for g, mem in members_of.items() if key in mem} |
-                         ({low(u["group"])} if u.get("group") else set()))
-        names = {low(g["name"]): g["name"] for g in groups}
+        ugroups = sorted(groups_of.get(key, set()) | ({low(u["group"])} if u.get("group") else set()))
         out.append({
             **u,
             "username_key": key,
@@ -152,11 +156,16 @@ def sync_firewall(db: Session, fw: Firewall, *, actor: str = "he-thong", client_
 
 
 # --------------------------------------------------------------------- đọc
+@lru_cache(maxsize=4096)  # rất nhiều tài khoản chung một chuỗi nhóm
+def parse_groups(raw: str) -> tuple[str, ...]:
+    return tuple(json.loads(raw or "[]"))
+
+
 def account_dict(r: VpnAccount, fw_name: str) -> dict:
     return {
         "id": r.id, "firewall_id": r.firewall_id, "firewall": fw_name, "username": r.username,
         "display_name": r.display_name, "user_type": r.user_type, "email": r.email,
-        "groups": json.loads(r.groups_json or "[]"), "sslvpn_policy": r.sslvpn_policy, "status": r.status,
+        "groups": list(parse_groups(r.groups_json)), "sslvpn_policy": r.sslvpn_policy, "status": r.status,
         "enabled": r.status.lower() == "active", "has_sslvpn": r.has_sslvpn, "has_ipsec": r.has_ipsec,
         "has_vpn": r.has_sslvpn or r.has_ipsec, "description": r.description,
         "first_seen_at": _iso(r.first_seen_at), "last_seen_at": _iso(r.last_seen_at),
@@ -166,7 +175,8 @@ def account_dict(r: VpnAccount, fw_name: str) -> dict:
 
 def list_accounts(db: Session, *, firewall_id: int | None = None, q: str = "", scope: str = "vpn",
                   state: str = "present") -> list[dict]:
-    stmt = select(VpnAccount).order_by(VpnAccount.username_key)
+    # đọc cột (Row) thay ORM: nhẹ hơn nhiều, account_dict dùng cùng tên thuộc tính
+    stmt = select(*VpnAccount.__table__.c).order_by(VpnAccount.username_key)
     if firewall_id:
         stmt = stmt.where(VpnAccount.firewall_id == firewall_id)
     if state == "present":
@@ -179,7 +189,7 @@ def list_accounts(db: Session, *, firewall_id: int | None = None, q: str = "", s
     if fw_scope is not None:  # chỉ firewall có VPN (Cài đặt › VPN) — dữ liệu firewall đã bỏ chọn được giữ nhưng ẩn
         stmt = stmt.where(VpnAccount.firewall_id.in_(fw_scope))
     names = {f.id: f.name for f in db.scalars(select(Firewall))}
-    rows = [account_dict(r, names.get(r.firewall_id, f"#{r.firewall_id}")) for r in db.scalars(stmt)]
+    rows = [account_dict(r, names.get(r.firewall_id, f"#{r.firewall_id}")) for r in db.execute(stmt)]
     if q:
         needle = q.lower().strip()
         rows = [r for r in rows if needle in " ".join(

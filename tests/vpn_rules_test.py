@@ -125,6 +125,19 @@ rid = {x["rule_name"]: x["id"] for x in get()["rules"]}["THAM.NQ expire 23/04/20
 d = c.get(f"/api/vpn/rules/{rid}", headers=H).json()
 chk("chi tiết rule kèm lịch sử", d["rule"]["expiry_date"] == "2027-12-31" and
     [h["change_type"] for h in d["history"]] == ["expiry_changed"])
+full = next(x for x in get(include_removed=True)["rules"] if x["id"] == rid)
+one = c.get(f"/api/vpn/rules/{rid}", headers=H).json()["rule"]
+today_full = c.get("/api/vpn/rules", headers=H, params={"include_removed": True}).json()["rules"]
+chk("chi tiết rule giống hệt dòng trong danh sách", one == next(x for x in today_full if x["id"] == rid)
+    and one["accounts"] == full["accounts"], one)
+chk("chi tiết rule không tồn tại → 404", c.get("/api/vpn/rules/999999", headers=H).status_code == 404)
+for params in ({}, {"status": "expired_enabled", "include_removed": True}, {"q": "tham"}):
+    a, b = get(**params), get(rows="false", **params)
+    chk(f"rows=false: rules rỗng, phần còn lại như cũ {params}", b["rules"] == [] and {**a, "rules": []} == b, b)
+c.put("/api/vpn/settings", headers=H, json={"firewall_ids": [c.post("/api/firewalls", headers=H, json={
+    "name": "FW-KHAC", "host": "127.0.0.1", "port": 4460, "username": "apiadmin", "password": "Sophos@123"}).json()["id"]]})
+chk("chi tiết rule của firewall ngoài phạm vi VPN → 404", c.get(f"/api/vpn/rules/{rid}", headers=H).status_code == 404)
+c.put("/api/vpn/settings", headers=H, json={"firewall_ids": []})
 r = c.post("/api/vpn/sync", headers=H, json={"firewall_ids": [fid], "kind": "rules"}).json()["results"][0]["rules"]
 chk("đồng bộ lại không đổi gì → không sinh sự kiện", r["events"] == 0 and r["changed"] == 0, r)
 

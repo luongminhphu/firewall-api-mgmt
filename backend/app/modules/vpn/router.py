@@ -7,7 +7,7 @@ import io
 from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -49,7 +49,7 @@ def vpn_accounts(
 ):
     """Danh sách tài khoản (mặc định: tài khoản có quyền SSL VPN/IPsec, còn trên firewall)."""
     rows = accounts.list_accounts(db, firewall_id=firewall_id, q=q, scope=scope, state=state)
-    return {"accounts": rows, "total": len(rows), "syncs": accounts.sync_status(db)}
+    return JSONResponse({"accounts": rows, "total": len(rows), "syncs": accounts.sync_status(db)})
 
 
 @router.post("/api/vpn/sync")
@@ -86,12 +86,15 @@ def vpn_rules(
     date_to: dt.date | None = Query(default=None),
     include_removed: bool = Query(default=False),
     as_of: dt.date | None = Query(default=None, description="Xem trạng thái tại ngày này (mặc định hôm nay, giờ VN)"),
+    rows: bool = Query(default=True, description="false: chỉ trả số tổng (trang Tổng quan), rules = []"),
     db: Session = Depends(get_session),
     user: str = Depends(current_user),
 ):
     """Rule thuộc Rule Group VPN + hạn + trạng thái (tính theo hôm nay / as_of) + thẻ đếm theo trạng thái."""
     out = _rules(db, firewall_id, status, team, q, date_from, date_to, include_removed, as_of)
-    return {**out, "syncs": rules.sync_status(db)}
+    if not rows:
+        out["rules"] = []
+    return JSONResponse({**out, "syncs": rules.sync_status(db)})
 
 
 @router.get("/api/vpn/rules.csv")
@@ -131,7 +134,9 @@ def vpn_rule_detail(rule_id: int, db: Session = Depends(get_session), user: str 
     r = db.get(VpnRule, rule_id)
     if r is None:
         raise AppError(404, "Không tìm thấy rule")
-    found = [x for x in _rules(db, r.firewall_id, "", "", "", None, None, True)["rules"] if x["id"] == rule_id]
+    found = rules.list_rules(db, firewall_id=r.firewall_id, include_removed=True, rule_id=rule_id)["rules"]
+    if not found:  # firewall của rule đã bỏ khỏi phạm vi VPN
+        raise AppError(404, "Không tìm thấy rule")
     return {"rule": found[0], "history": rules.changes(db, firewall_id=r.firewall_id, rule_name=r.rule_name)}
 
 

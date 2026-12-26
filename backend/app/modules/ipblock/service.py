@@ -16,7 +16,7 @@ from ...core import jobs
 from ...core.audit import audit
 from ...core.models import Firewall, GroupCache
 from ..firewalls.service import client_for, mark_status, test_firewall  # noqa: F401
-from .parse import classify, host_object_name, legacy_object_name
+from .parse import classify, host_object_name, legacy_object_name, safe_with
 from ...integrations.sophos.policy import BLOCK_GROUP, BLOCK_GROUP_FAMILY, SYNC_TAG, GroupPolicyError, has_sync_tag, is_sync_group
 from ...integrations.sophos import SophosAuthError, SophosClient, SophosError, build_iphostgroup_xml, pretty_xml
 
@@ -208,6 +208,7 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
             "", **fail)
     group_desc = existing_group.get("description") or ""
     group_hosts = list(existing_group["hosts"])
+    group_set = set(group_hosts)
 
     # Giá trị IP/CIDR của thành viên hiện có — chỉ từ cache + suy từ tên, KHÔNG gọi firewall.
     # Object tạo tay chưa có trong cache: nếu trùng IP, firewall trả 503 và nhánh xử lý 503 bên dưới sẽ tìm ra.
@@ -273,7 +274,7 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
             except (SophosError, SophosAuthError) as exc:
                 row.update(result="error", code=getattr(exc, "code", ""), message=str(exc))
             if row["result"] in ("added", "existed"):
-                if row["object"] in group_hosts:
+                if row["object"] in group_set:
                     row["message"] = (row["message"] + " · đã nằm trong group").strip(" ·")
                     row["result"] = "existed"
                 elif row["object"] not in to_link:
@@ -302,7 +303,7 @@ def _block_locked(db: Session, fw: Firewall, cli: SophosClient, entries: list[di
 
     # Payload IPHostGroup (dự kiến khi chạy thử / đã gửi khi chạy thật) để người trực đối chiếu
     planned = [r["object"] for r in ok_rows]
-    final_hosts = group_hosts + [h for h in dict.fromkeys(planned) if h not in group_hosts]
+    final_hosts = group_hosts + [h for h in dict.fromkeys(planned) if h not in group_set]
     try:
         group_xml = pretty_xml(build_iphostgroup_xml(group, final_hosts, group_desc, group_family))
     except ValueError as exc:
@@ -396,11 +397,12 @@ def _link_to_group(db: Session, fw: Firewall, cli: SophosClient, rows: list[dict
                    group_hosts: list[str], group_desc: str, group_family: str, *, who: dict, reason: str,
                    source: str, client_ip: str, group: str = BLOCK_GROUP) -> dict:
     """Ghi lại HostList (một lệnh) + nhật ký thay đổi + snapshot. Lỗi → đánh dấu các dòng liên quan."""
-    merged = group_hosts + [h for h in to_link if h not in group_hosts]
+    group_set = set(group_hosts)
+    merged = group_hosts + [h for h in to_link if h not in group_set]
     try:
         if group != BLOCK_GROUP:  # C-01: đọc lại ngay trước Set, đổi Description / HostList thì không ghi đè
             cur = cli.get_group(group)
-            if cur is None or cur["description"] != group_desc or set(cur["hosts"]) != set(group_hosts):  # HostList là tập hợp
+            if cur is None or cur["description"] != group_desc or set(cur["hosts"]) != group_set:  # HostList là tập hợp
                 msg = ("Group vừa bị sửa trên firewall trong lúc ghi — không gắn vào group (IP Host đã tạo, "
                        "lần áp dụng sau dùng lại), hãy xem trước lại")
                 for r in rows:
@@ -502,22 +504,30 @@ def _unblock_locked(db: Session, fw: Firewall, cli: SophosClient, targets: list[
         pass
 
     remove: list[str] = []
+    host_set = set(hosts)
+    by_norm: dict[str, tuple[int, str]] | None = None  # giá trị → (thứ tự, tên đầu tiên); chỉ dựng khi cần
+    by_addr: dict[str, tuple[int, str]] = {}
     for t in targets:
         t = t.strip()
         match = None
-        if t in hosts:
+        if t in host_set:
             match = t
         else:
             norm = host_object_name(t)
             for candidate in (norm, legacy_object_name(t)):
-                if candidate in hosts:
+                if candidate in host_set:
                     match = candidate
                     break
             if not match:
-                for name, ip in ip_of.items():
-                    if ip and (host_object_name(ip) == norm or ip.split("/")[0] == t):
-                        match = name
-                        break
+                if by_norm is None:
+                    by_norm = {}
+                    for pos, (name, ip) in enumerate(ip_of.items()):
+                        if ip:
+                            by_norm.setdefault(host_object_name(ip), (pos, name))
+                            by_addr.setdefault(ip.split("/")[0], (pos, name))
+                found = [x for x in (by_norm.get(norm), by_addr.get(t)) if x]
+                if found:  # khớp theo cách nào đứng trước trong group thì lấy, như vòng quét tuần tự
+                    match = min(found)[1]
         if match:
             remove.append(match)
             rows.append({"value": t, "object": match, "result": "removed", "message": "Đã bỏ khỏi group"})
@@ -526,7 +536,8 @@ def _unblock_locked(db: Session, fw: Firewall, cli: SophosClient, targets: list[
                          "message": f"Không tìm thấy trong group {group}"})
 
     if remove:
-        remaining = [h for h in hosts if h not in remove]
+        removed = set(remove)
+        remaining = [h for h in hosts if h not in removed]
         try:
             gres = cli.set_group_hosts(group, remaining, g.get("description", ""), g.get("ip_family", "IPv4"))
             if gres.ok:
@@ -580,8 +591,9 @@ def normalize_entries(values: list[str], extra_safe: list[str] | None = None, wh
                       allow=None) -> tuple[list[dict], list[dict]]:
     ok, bad = [], []
     seen = set()
+    safe = safe_with(extra_safe)
     for v in values:
-        info = classify(v, extra_safe, whitelist, allow)
+        info = classify(v, extra_safe, whitelist, allow, safe)
         if not info["valid"] or info["excluded"]:
             bad.append(info)
             continue

@@ -224,5 +224,30 @@ try:
 finally:
     smtp_proc.terminate()
 
+# ------------------------------------------------------------ cache /summary không được trả số liệu cũ
+def summ():
+    j = c.get("/api/reports/summary?days=7", headers=V).json()
+    j.pop("end")
+    return j
+
+
+a = summ()
+chk("summary gọi hai lần giống nhau", summ() == a)
+g.post("/_post", json={"sender_id": SOC, "name": "SOC", "html": f"<p>{CMD} 23.33.2.2</p>"})  # whitelist → chờ duyệt
+c.post("/api/autoblock/poll", headers=H)
+time.sleep(3)
+b = summ()
+chk("lệnh SOC mới chờ duyệt: phần tự động chặn đổi ngay", b["autoblock"]["requests"] == a["autoblock"]["requests"] + 1
+    and b["autoblock"]["pending"] == a["autoblock"]["pending"] + 1, b["autoblock"])
+ids = [x["id"] for x in c.get("/api/autoblock/requests?view=pending", headers=H).json()["items"]]
+c.post("/api/autoblock/reject", headers=H, json={"ids": ids})
+d = summ()
+chk("từ chối lệnh (không có thay đổi group): phần tự động chặn đổi ngay",
+    d["autoblock"]["pending"] == 0 and d["autoblock"]["rejected"] == b["autoblock"]["rejected"] + len(ids), d["autoblock"])
+wait_job(c.post("/api/block", headers=H, json={"values": ["141.98.10.10"], "reason": "kiểm tra cache", "source": "manual"}))
+e = summ()
+chk("chặn thêm IP: lần gọi sau có IP đó", "141.98.10.10" in {i["ip"] for i in e["ips"]}
+    and e["summary"]["unique_ips"] == d["summary"]["unique_ips"] + 1, e["summary"])
+
 print("\nTỔNG:", "OK" if not fails else f"{fails} lỗi")
 sys.exit(1 if fails else 0)

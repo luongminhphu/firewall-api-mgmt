@@ -95,3 +95,8 @@
 - 26/12: chỉnh khoảng trống tab cửa (một cửa rộng cả hàng, form cấu hình đều khoảng cách). Bỏ qua Gate: chỉ đổi giao diện.
 - 26/12: chuyển cấu hình cửa / BioStar sang Cài đặt › Cửa server room (chủ sản phẩm yêu cầu). Bỏ qua Gate: chỉ đổi vị trí giao diện, API không đổi.
 - 2026-12-26 Người dùng: đổi tên app Firewall Management → Security Operations (v2.13.1). Bỏ qua Gate 1 (đổi chữ đơn giản), Opus thay chữ trong backend/frontend; giữ nhãn type file bằng chứng Teams, tên repo/image/k8s/Entra, tài liệu lịch sử.
+- 2026-12-26 06:35 UTC: Bắt đầu v2.14.0 (hiệu suất). Lưu trữ plan cửa vào archive/2026-12-26-server-room-doors. Đo gốc xong, Gate 1.
+- Gate 1 v2.14.0: PASS WITH CONCERNS, 4 Major + 2 Minor, nhận cả 6 (C-01…C-06). Giao song song T-01…T-05 (không chung file; vpn/accounts.py: T-02 chỉ compute_access, T-04 phần còn lại).
+- T-05 xong, Opus đọc diff đạt; mở lại trang 46 → 3 request.
+- T-02, T-04 xong, đọc diff.
+- Gate 2: T-02 PASS, T-03 PASS WITH CONCERNS (chỉ Minor). Toàn bộ 43 bộ test pass; T-06 tài liệu, version 2.14.0.

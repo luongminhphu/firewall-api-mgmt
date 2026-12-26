@@ -41,13 +41,13 @@ def audit_csv(
     db: Session = Depends(get_session),
 ):
     principal(token, db)  # cùng kiểm tra như API: token hợp lệ, user chưa bị khóa/xóa
-    rows = db.scalars(select(AuditLog).order_by(desc(AuditLog.id)).limit(5000)).all()
+    rows = db.execute(select(*AuditLog.__table__.columns).order_by(desc(AuditLog.id)).limit(5000))
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(["thoi_gian", "nguoi_thuc_hien", "hanh_dong", "firewall", "group",
                 "doi_tuong", "ket_qua", "ma_loi", "thong_diep", "ly_do", "nguon", "ip_client"])
     for r in rows:
-        d = r.to_dict()
+        d = AuditLog.to_dict(r)
         w.writerow([d["ts"], d["actor"], d["action"], d["firewall_name"], d["group_name"],
                     d["target"], d["result"], d["status_code"], d["message"], d["reason"],
                     d["source"], d["client_ip"]])

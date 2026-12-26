@@ -5,6 +5,7 @@ import datetime as dt
 import threading
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,7 +14,7 @@ from ...auth.rbac import current_user, operator, principal, role_at_least
 from ...core.config import settings
 from ...core.db import get_session
 from ...core.deps import job_response, client_ip_of, get_fw, selected_firewalls
-from ...core.models import Firewall
+from ...core.models import Firewall, GroupCache
 from ...integrations.sophos.policy import BLOCK_GROUP
 from ..shared import enforce_group_audited
 from . import group_cache as gc
@@ -38,7 +39,7 @@ def fw_groups(
     row = gc.get_row(db, fw.id)
     if row is None or row.scanned_at is None:
         row = _scan_wait(db, fw, "full") or row  # chưa có cache: quét (chờ tối đa GROUP_CACHE_REFRESH_WAIT giây)
-    d = gc.data(row)
+    d = gc.view(row)
     if row is None or not d:
         if row is not None and row.status == "error":
             raise HTTPException(502, row.error)
@@ -116,7 +117,7 @@ def fw_group_members(
             row, source = new, "live"
         else:
             row = gc.get_row(db, fw.id)  # firewall chậm: trả cache cũ (nếu có), lượt quét tiếp tục nền
-            if row is None or not gc.data(row):
+            if row is None or not gc.view(row):
                 return {"firewall": fw.name, "group": group, "description": "", "ip_family": "", "total": 0,
                         "members": [], "source": "pending", "pending": True, "cache": gc.meta(row)}
     else:
@@ -125,7 +126,7 @@ def fw_group_members(
             row.refreshing_since = dt.datetime.now(dt.timezone.utc)
             db.commit()
             _schedule_refresh(bg, [fw.id], mode="full" if m["stale"] else "lite")
-    d = gc.data(row)
+    d = gc.view(row)
     if not d:
         raise HTTPException(502, row.error or f"Không đọc được group trên {fw.name}")
     if not d.get("exists"):
@@ -134,11 +135,11 @@ def fw_group_members(
     if q:
         needle = q.lower().strip()
         members = [m for m in members if needle in m["object"].lower() or needle in m["value"].lower()]
-    return {
+    return JSONResponse({
         "firewall": fw.name, "group": d.get("group", group), "description": d.get("description", ""),
         "ip_family": d.get("ip_family", ""), "total": d.get("total", 0), "members": members,
         "source": source, "cache": gc.meta(row),
-    }
+    })
 
 
 @router.get("/api/firewalls/{fw_id}/group-cache")
@@ -146,16 +147,17 @@ def fw_group_cache(fw_id: int, db: Session = Depends(get_session), user: str = D
     """Trạng thái cache (nhẹ, để giao diện hỏi định kỳ khi đang quét lại)."""
     fw = get_fw(db, fw_id)
     row = gc.get_row(db, fw.id)
-    return {"firewall_id": fw.id, "firewall": fw.name, "total": gc.data(row).get("total"), **gc.meta(row)}
+    return {"firewall_id": fw.id, "firewall": fw.name, "total": gc.view(row).get("total"), **gc.meta(row)}
 
 
 @router.get("/api/group-cache")
 def group_cache_overview(db: Session = Depends(get_session), user: str = Depends(current_user)):
     """Tổng quan cache SCANPORT GROUP của mọi firewall (không kèm danh sách thành viên)."""
     out = []
+    rows = {r.firewall_id: r for r in db.scalars(select(GroupCache))}
     for fw in db.scalars(select(Firewall).order_by(Firewall.name)):
-        row = gc.get_row(db, fw.id)
-        d = gc.data(row)
+        row = rows.get(fw.id)
+        d = gc.view(row)
         out.append({"firewall_id": fw.id, "firewall": fw.name, "site": fw.site, "enabled": fw.enabled,
                     "exists": d.get("exists"), "total": d.get("total"), **gc.meta(row)})
     return {"group": BLOCK_GROUP, "ttl_minutes": settings.GROUP_CACHE_TTL_MINUTES,

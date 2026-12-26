@@ -6,6 +6,7 @@ mỗi sheet có cố định dòng tiêu đề + bộ lọc.
 from __future__ import annotations
 
 import io
+from copy import copy
 
 from openpyxl import Workbook
 from openpyxl.chart import BarChart, Reference
@@ -36,14 +37,24 @@ def _table(ws, row: int, headers: list[str], rows: list[list], widths: list[int]
         cell = ws.cell(row=row, column=c, value=h)
         cell.fill, cell.font = HEAD_FILL, HEAD_FONT
         cell.alignment = Alignment(vertical="center", wrap_text=True)
+    # gán Font / Alignment / Border từng ô rất chậm → nhớ StyleArray theo tổ hợp, dùng chung cả workbook
+    styles = ws.parent.__dict__.setdefault("_srb_styles", {})
     for r_i, vals in enumerate(rows, row + 1):
         for c, v in enumerate(vals, 1):
             cell = ws.cell(row=r_i, column=c, value=v)
+            wrap = isinstance(v, str) and len(v) > 40
+            is_dt = c in dt_cols and v is not None
+            key = (wrap, is_dt, getattr(cell._style, "numFmtId", 0))  # numFmtId do openpyxl tự đặt theo kiểu giá trị
+            st = styles.get(key)
+            if st is not None:
+                cell._style = copy(st)                  # bản sao: ô có thể bị đổi định dạng sau đó
+                continue
             cell.border = BORDER
             cell.font = Font(name=FONT, color="0B2D5C")
-            cell.alignment = Alignment(vertical="top", wrap_text=isinstance(v, str) and len(v) > 40)
-            if c in dt_cols and v is not None:
+            cell.alignment = Alignment(vertical="top", wrap_text=wrap)
+            if is_dt:
                 cell.number_format = DT_FMT
+            styles[key] = copy(cell._style)
     if widths:
         for c, w in enumerate(widths, 1):
             ws.column_dimensions[get_column_letter(c)].width = w

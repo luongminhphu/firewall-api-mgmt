@@ -984,3 +984,40 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 
 - App đã vượt phạm vi firewall (VPN, license, rà soát) nên chủ sản phẩm đổi tên hiển thị *Firewall Management* → *Security Operations*: giao diện, email, tin chat, PDF / Excel, `/api/health`.
 - **Giữ nguyên**: tên repo, image, Kubernetes, app Entra, nhãn `type` trong file bằng chứng Teams, dữ liệu đã ghi (lịch sử drift cũ vẫn mang tên cũ, sửa sẽ gãy chuỗi băm), `from_name` SMTP đã lưu.
+
+## 39. Tối ưu hiệu suất (v2.14.0, 26/12/2026)
+
+- **Yêu cầu** (chủ sản phẩm): nhanh hơn trên 100 lần. Đo bằng `tools/perf_bench.py` trên PostgreSQL 16 với 200.000 dòng lịch sử, 300.000 dòng audit, 5 firewall × 4.000 IP, 2.000 rule VPN.
+  Nội dung trả về của mọi API được so mã băm với bản cũ và giống hệt.
+- **Kết quả** (trung vị, ms):
+
+| Thao tác | Trước | Sau | Nhanh hơn |
+|---|---:|---:|---:|
+| Tự động chặn: tra whitelist 1.000 dòng cho 50 IP | 110 | 0,4 | 275× |
+| Tự động chặn: tra whitelist 20.000 dòng cho 20 IP | 957 | 3 | 300× |
+| Bóc 500 IP với whitelist 20.000 dòng | 5944 | 94 | 63× |
+| Bóc 2.000 IP với whitelist 1.000 dòng | 1214 | 44 | 28× |
+| Báo cáo 366 ngày, xem lại / lần đầu | 4851 | 115 / 2012 | 42× / 2,4× |
+| Báo cáo 30 ngày, xem lại / lần đầu | 380 | 25 / 155 | 15× / 2,4× |
+| Tổng quan cache group | 103 | 5 | 19× |
+| Ghép quyền VPN 5.000 user × 300 group | 185 | 11 | 17× |
+| Chi tiết một rule VPN | 130 | 18 | 7× |
+| Lịch sử 500 lô | 395 | 74 | 5× |
+| Danh sách thành viên group | 58 | 13 | 4× |
+| CSV lịch sử | 3418 | 857 | 4× |
+| Excel 30 ngày | 9536 | 2510 | 3,8× |
+| PDF 30 ngày | 4173 | 2631 | 1,6× |
+| Kiểm tra toàn vẹn 200.000 dòng | 2489 | 1544 | 1,6× |
+| Mở lại trang (trễ mạng 80 ms) | 866 (46 request) | 216 (3 request) | 4× |
+| Chặn 500 IP (không tính thời gian firewall) | 193 | 148 | 1,3× |
+
+- **RAM đỉnh**: báo cáo 366 ngày 884 → 205 MB, CSV lịch sử 774 → 166 MB. Pod giới hạn 512Mi nên bản cũ có thể bị OOM ở hai thao tác này.
+- **Không đạt 100 lần** ở phần lớn thao tác: chúng vốn chỉ vài chục ms, hoặc phải băm / vẽ từng dòng. Chặn IP chủ yếu là thời gian firewall trả lời, app không rút ngắn được.
+- **Whitelist**: chỉ mục `{netmask: {địa chỉ mạng: vị trí nhỏ nhất}}`, vẫn lấy dòng khớp đầu tiên; bản nhớ khoá bằng toàn bộ nội dung cấu hình nên sửa là có hiệu lực ngay.
+- **Báo cáo**: `/api/reports/summary` nhớ phần tính từ `group_changes` theo `max(id)` (bảng chỉ thêm); lệnh tự động chặn bị sửa trạng thái nên luôn tính lại. Khôi phục DB khi app đang chạy thì khởi động lại app.
+- **Cache group**: `data_json` nạp trễ; `group_cache.view()` nhớ bản đã parse theo `(firewall_id, scanned_at)`, chỉ đọc. Mọi đường ghi `data_json` phải đổi `scanned_at`. Luồng chặn vẫn dùng `data()` riêng.
+- **Lịch sử thay đổi**: sửa lỗi `limit N*60 dòng` cắt cụt lô lớn; nay đọc đủ dòng của đúng N lô.
+- **Chuỗi băm**: `verify` đọc cột thay ORM, vẫn gọi `hash_payload` của model; định dạng băm không đổi.
+- **Tệp tĩnh**: `?v=<băm nội dung>` + import map; `immutable` chỉ khi băm khớp tệp đang có, nên hai pod khác phiên bản vẫn an toàn.
+- **API**: thêm tham số `rows=false` cho `/api/vpn/rules` (mặc định như cũ). Chi tiết rule của firewall ngoài phạm vi VPN trả 404 thay vì 500.
+- **Deferred**: tìm IP trong lịch sử và audit (~100 ms, cần `pg_trgm`), PDF, `/api/changes` không có trần số dòng khi lô rất lớn.

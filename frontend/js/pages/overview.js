@@ -151,7 +151,7 @@ export async function loadOverview() {
     const from = vnDay(new Date(Date.now() - 6 * DAY_MS));
     const admin = can("admin");
     const jobs = [
-      api("/api/group-cache"), api("/api/autoblock/status"), api("/api/vpn/rules"), api("/api/review/campaigns"),
+      api("/api/group-cache"), api("/api/autoblock/status"), api("/api/vpn/rules?rows=false"), api("/api/review/campaigns"),
       api(`/api/changes?type=drift&from=${from}&limit=500`), api("/api/reports/summary?days=7"),
       admin ? api("/api/notify/outbox?status=failed&limit=1000") : Promise.resolve(null),
       api("/api/licenses"),

@@ -18,6 +18,7 @@ from ...core.config import settings
 from ...core.errors import AppError
 from ...core.models import AppSetting
 from ...core.security import MasterKeyMissing, encrypt
+from ..ipblock.parse import whitelist_networks
 from ..notify.smtp import parse_emails
 
 KEY = "autoblock.settings"
@@ -295,14 +296,8 @@ def whitelist_hit(cfg: dict, ip: str) -> tuple[str, str] | None:
         addr = ipaddress.IPv4Address(ip)
     except ValueError:
         return None
-    for wl in cfg.get("whitelists") or []:
-        for e in wl.get("entries", []):
-            try:
-                if addr in ipaddress.ip_network(e, strict=False):
-                    return wl["name"], e
-            except ValueError:
-                continue
-    return None
+    hit = whitelist_networks(cfg.get("whitelists")).first(int(addr))
+    return hit[0][:2] if hit else None
 
 
 def set_switch(db: Session, on: bool, *, actor: str, client_ip: str) -> dict:
