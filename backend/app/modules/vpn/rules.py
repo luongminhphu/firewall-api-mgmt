@@ -22,6 +22,7 @@ from ...core.models import Firewall, VpnAccount, VpnRule, VpnRuleChange, VpnSync
 from ...integrations.sophos import SophosAuthError, SophosError
 from ..firewalls.service import client_for
 from . import expiry
+from .accounts import parse_groups
 from . import settings as vpn_settings
 
 log = logging.getLogger("vpn.rules")
@@ -238,9 +239,13 @@ def sync_firewall(db: Session, fw: Firewall, *, actor: str = "he-thong", client_
 
 
 # --------------------------------------------------------------------- đọc
-def _accounts_by_fw(db: Session) -> dict[int, list[VpnAccount]]:
-    out: dict[int, list[VpnAccount]] = {}
-    for a in db.scalars(select(VpnAccount)):
+def _accounts_by_fw(db: Session, firewall_id: int | None = None) -> dict[int, list]:
+    stmt = select(VpnAccount.firewall_id, VpnAccount.username, VpnAccount.username_key, VpnAccount.display_name,
+                  VpnAccount.status, VpnAccount.removed_at, VpnAccount.groups_json)
+    if firewall_id:
+        stmt = stmt.where(VpnAccount.firewall_id == firewall_id)
+    out: dict[int, list] = {}
+    for a in db.execute(stmt):
         out.setdefault(a.firewall_id, []).append(a)
     return out
 
@@ -251,7 +256,7 @@ def _index(accounts: list[VpnAccount]) -> dict:
     by_key: dict[str, list[int]] = {}
     by_code: dict[str, list[int]] = {}
     for pos, a in enumerate(accounts):
-        for g in {g.lower() for g in json.loads(a.groups_json or "[]")}:
+        for g in {g.lower() for g in parse_groups(a.groups_json)}:
             by_group.setdefault(g, []).append(pos)
         by_key.setdefault(a.username_key, []).append(pos)
         by_code.setdefault(a.username_key.split("@")[0], []).append(pos)
@@ -277,8 +282,7 @@ def link_accounts(identities: list[str], user_code: str, idx: dict) -> tuple[lis
     return linked, gone
 
 
-def rule_dict(r: VpnRule, fw_name: str, cls: dict, linked: list[VpnAccount]) -> dict:
-    det = json.loads(r.detail_json or "{}")
+def rule_dict(r: VpnRule, det: dict, fw_name: str, cls: dict, linked: list[VpnAccount]) -> dict:
     return {
         "id": r.id, "firewall_id": r.firewall_id, "firewall": fw_name, "rule_name": r.rule_name,
         "group_name": r.group_name, "position": r.position, "enabled": r.enabled, "action": r.action,
@@ -298,14 +302,16 @@ def rule_dict(r: VpnRule, fw_name: str, cls: dict, linked: list[VpnAccount]) -> 
 
 def list_rules(db: Session, *, firewall_id: int | None = None, status: str = "", team: str = "", q: str = "",
                date_from: dt.date | None = None, date_to: dt.date | None = None, include_removed: bool = False,
-               today: dt.date | None = None) -> dict:
+               today: dt.date | None = None, rule_id: int | None = None) -> dict:
     today = today or expiry.today_vn()
     cfg = vpn_settings.get(db)
     th = cfg["expiring_days"]
     names = {f.id: f.name for f in db.scalars(select(Firewall))}
-    accounts = {fid: _index(v) for fid, v in _accounts_by_fw(db).items()}
+    accounts = {fid: _index(v) for fid, v in _accounts_by_fw(db, firewall_id).items()}
     no_accounts = _index([])
-    stmt = select(VpnRule).order_by(VpnRule.firewall_id, VpnRule.position)
+    stmt = select(*VpnRule.__table__.c).order_by(VpnRule.firewall_id, VpnRule.position)
+    if rule_id is not None:
+        stmt = stmt.where(VpnRule.id == rule_id)
     if firewall_id:
         stmt = stmt.where(VpnRule.firewall_id == firewall_id)
     fw_scope = vpn_settings.scope_ids(db)
@@ -314,12 +320,13 @@ def list_rules(db: Session, *, firewall_id: int | None = None, status: str = "",
     if not include_removed:
         stmt = stmt.where(VpnRule.removed_at.is_(None))
     all_rows, teams = [], set()
-    for r in db.scalars(stmt):
-        linked, gone = link_accounts(json.loads(r.detail_json or "{}").get("identities", []), r.user_code,
+    for r in db.execute(stmt):
+        det = json.loads(r.detail_json or "{}")
+        linked, gone = link_accounts(det.get("identities", []), r.user_code,
                                      accounts.get(r.firewall_id, no_accounts))
         cls = expiry.classify(expiry_date=r.expiry_date, expiry_source=r.expiry_source, name_status=r.name_status,
                               enabled=r.enabled, accounts_gone=gone, today=today, threshold_days=th)
-        all_rows.append(rule_dict(r, names.get(r.firewall_id, f"#{r.firewall_id}"), cls, linked))
+        all_rows.append(rule_dict(r, det, names.get(r.firewall_id, f"#{r.firewall_id}"), cls, linked))
         if r.team:
             teams.add(r.team)
     summary = {s: 0 for s in expiry.STATUSES}

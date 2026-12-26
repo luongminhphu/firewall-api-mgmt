@@ -12,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import uuid
+from typing import Iterator
 
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
@@ -160,7 +161,16 @@ def verify_chain(db: Session) -> dict:
     return hashchain.verify(db, GroupChange)
 
 
-def query_batches(
+def query_batches(db: Session, **filters) -> list[dict]:
+    return list(iter_batches(db, **filters))
+
+
+_CHUNK = 25  # số lô đọc mỗi lượt: lô có thể tới hàng nghìn dòng, giữ RAM của CSV theo khúc chứ không theo tổng số dòng
+_COLUMNS = ("id", "ts", "batch_id", "actor", "actor_name", "auth_method", "firewall_id", "firewall_name", "group_name",
+            "change_type", "object_name", "value", "count_before", "count_after", "reason", "source", "client_ip")
+
+
+def iter_batches(
     db: Session,
     *,
     firewall_id: int | None = None,
@@ -171,18 +181,27 @@ def query_batches(
     date_from: dt.datetime | None = None,
     date_to: dt.datetime | None = None,
     limit_batches: int = 100,
-) -> list[dict]:
-    stmt = select(GroupChange)
+) -> Iterator[dict]:
+    """Chọn đúng `limit_batches` lô mới nhất khớp bộ lọc, rồi đọc ĐỦ dòng (khớp bộ lọc) của từng lô."""
+    if limit_batches <= 0:
+        return
+    where = []
     if firewall_id:
-        stmt = stmt.where(GroupChange.firewall_id == firewall_id)
+        where.append(GroupChange.firewall_id == firewall_id)
     if group:
-        stmt = stmt.where(GroupChange.group_name == group)
+        where.append(GroupChange.group_name == group)
     if change_type == "drift":
-        stmt = stmt.where(GroupChange.change_type.in_(("drift_add", "drift_remove")))
+        where.append(GroupChange.change_type.in_(("drift_add", "drift_remove")))
     elif change_type:
-        stmt = stmt.where(GroupChange.change_type == change_type)
+        where.append(GroupChange.change_type == change_type)
     if actor:
-        stmt = stmt.where(GroupChange.actor.ilike(f"%{actor}%"))
+        where.append(GroupChange.actor.ilike(f"%{actor}%"))
+    if date_from:
+        where.append(GroupChange.ts >= date_from)
+    if date_to:
+        where.append(GroupChange.ts < date_to)
+
+    stmt = select(GroupChange.batch_id).where(*where)
     if q:
         like = f"%{q.strip()}%"
         # Tìm theo IP/object: trả về toàn bộ lô có chứa IP đó
@@ -191,47 +210,57 @@ def query_batches(
             | (GroupChange.reason.ilike(like))
         )
         stmt = stmt.where(GroupChange.batch_id.in_(hit))
-    if date_from:
-        stmt = stmt.where(GroupChange.ts >= date_from)
-    if date_to:
-        stmt = stmt.where(GroupChange.ts < date_to)
-    stmt = stmt.order_by(desc(GroupChange.id)).limit(limit_batches * 60)
+    # thứ tự lô = id lớn nhất khớp bộ lọc, giảm dần
+    stmt = stmt.order_by(desc(GroupChange.id))
+    cap = limit_batches * 60
+    head = db.scalars(stmt.limit(cap)).all()  # thường đủ; có LIMIT nên DB chọn được kế hoạch tốt (nhất là khi có q)
+    ids = list(dict.fromkeys(head))[:limit_batches]
+    if len(ids) < limit_batches and len(head) == cap:  # lô lớn chiếm hết LIMIT → đọc tiếp cho đủ N lô
+        order: dict[str, None] = {}
+        with db.execute(stmt.execution_options(yield_per=1000)) as result:
+            for bid in result.scalars():
+                order[bid] = None
+                if len(order) >= limit_batches:
+                    break
+        ids = list(order)
 
-    batches: dict[str, dict] = {}
-    order: list[str] = []
-    for ch in db.scalars(stmt).all():
-        b = batches.get(ch.batch_id)
-        if not b:
-            if len(order) >= limit_batches:
+    columns = [GroupChange.__table__.c[n] for n in _COLUMNS]
+    for i in range(0, len(ids), _CHUNK):
+        chunk = ids[i:i + _CHUNK]
+        # q đã lọc theo LÔ ở bước trên nên không cần lặp lại; các bộ lọc theo dòng thì áp lại y hệt.
+        # Sắp xếp trong Python để DB dùng index batch_id thay vì quét ngược theo id.
+        rows = db.execute(select(*columns).where(GroupChange.batch_id.in_(chunk), *where)).all()
+        rows.sort(key=lambda r: r.id, reverse=True)
+        batches: dict[str, dict] = {}
+        for ch in rows:
+            b = batches.get(ch.batch_id)
+            if not b:
+                b = batches[ch.batch_id] = {
+                    "batch_id": ch.batch_id, "ts": iso_utc(ch.ts),
+                    "actor": ch.actor, "actor_name": ch.actor_name, "auth_method": ch.auth_method,
+                    "firewall_id": ch.firewall_id, "firewall_name": ch.firewall_name,
+                    "group_name": ch.group_name, "reason": ch.reason, "source": ch.source,
+                    "client_ip": ch.client_ip, "kinds": set(), "added": [], "removed": [],
+                    "count_before": ch.count_before, "count_after": ch.count_after,
+                }
+            b["kinds"].add(ch.change_type)
+            item = {"object": ch.object_name, "value": ch.value, "id": ch.id}
+            if ch.change_type in ("add", "drift_add"):
+                b["added"].append(item)
+            elif ch.change_type in ("remove", "drift_remove"):
+                b["removed"].append(item)
+            b["count_before"] = min(b["count_before"], ch.count_before)
+        for bid in chunk:
+            b = batches.get(bid)
+            if b is None:
                 continue
-            b = {
-                "batch_id": ch.batch_id, "ts": iso_utc(ch.ts),
-                "actor": ch.actor, "actor_name": ch.actor_name, "auth_method": ch.auth_method,
-                "firewall_id": ch.firewall_id, "firewall_name": ch.firewall_name,
-                "group_name": ch.group_name, "reason": ch.reason, "source": ch.source,
-                "client_ip": ch.client_ip, "kinds": set(), "added": [], "removed": [],
-                "count_before": ch.count_before, "count_after": ch.count_after,
-            }
-            batches[ch.batch_id] = b
-            order.append(ch.batch_id)
-        b["kinds"].add(ch.change_type)
-        item = {"object": ch.object_name, "value": ch.value, "id": ch.id}
-        if ch.change_type in ("add", "drift_add"):
-            b["added"].append(item)
-        elif ch.change_type in ("remove", "drift_remove"):
-            b["removed"].append(item)
-        b["count_before"] = min(b["count_before"], ch.count_before)
-    out = []
-    for bid in order:
-        b = batches[bid]
-        kinds = b.pop("kinds")
-        b["kind"] = (
-            "drift" if kinds & {"drift_add", "drift_remove"}
-            else "baseline" if kinds == {"baseline"}
-            else "create_group" if "create_group" in kinds and not (b["added"] or b["removed"])
-            else "change"
-        )
-        b["added"].sort(key=lambda x: x["id"])
-        b["removed"].sort(key=lambda x: x["id"])
-        out.append(b)
-    return out
+            kinds = b.pop("kinds")
+            b["kind"] = (
+                "drift" if kinds & {"drift_add", "drift_remove"}
+                else "baseline" if kinds == {"baseline"}
+                else "create_group" if "create_group" in kinds and not (b["added"] or b["removed"])
+                else "change"
+            )
+            b["added"].reverse()  # id tăng dần
+            b["removed"].reverse()
+            yield b

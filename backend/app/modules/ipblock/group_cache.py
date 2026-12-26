@@ -13,6 +13,7 @@ import datetime as dt
 import ipaddress
 import json
 import logging
+import threading
 import time
 
 from sqlalchemy import select
@@ -31,6 +32,8 @@ log = logging.getLogger("group_cache")
 # Khóa mềm quá hạn coi như pod chết giữa chừng; phải dài hơn một lượt quét đầy đủ chậm nhất.
 STALE_LOCK = dt.timedelta(seconds=max(300, settings.GROUP_SCAN_TIMEOUT + settings.API_TIMEOUT + 60))
 _attempts: dict[int, float] = {}  # lần thử quét gần nhất (monotonic) — để giãn cách thử lại firewall lỗi
+_parsed: dict[int, tuple[dt.datetime, dict]] = {}  # firewall_id → (scanned_at, data_json đã parse), xem view()
+_parsed_lock = threading.Lock()
 VN_TZ = dt.timezone(dt.timedelta(hours=7))  # Asia/Ho_Chi_Minh, không có giờ mùa hè
 
 
@@ -203,6 +206,8 @@ def drop(db: Session, fw_id: int) -> None:
     if row is not None:
         db.delete(row)
         db.commit()
+    with _parsed_lock:
+        _parsed.pop(fw_id, None)
 
 
 def meta(row: GroupCache | None, fw: Firewall | None = None) -> dict:
@@ -212,7 +217,7 @@ def meta(row: GroupCache | None, fw: Firewall | None = None) -> dict:
     sa = _aware(row.scanned_at)
     age = int((_now() - sa).total_seconds()) if sa else None
     rs = _aware(row.refreshing_since)
-    d = data(row)
+    d = view(row)
     full_at = _full_at(d)
     full_age = int((_now() - full_at).total_seconds()) if full_at else None
     return {
@@ -241,6 +246,23 @@ def data(row: GroupCache | None) -> dict:
         return json.loads(row.data_json or "{}")
     except ValueError:
         return {}
+
+
+def view(row: GroupCache | None) -> dict:
+    """Như data() nhưng nhớ bản đã parse theo (firewall, scanned_at). CHỈ ĐỌC: dict dùng chung giữa các request,
+    không sửa và không đưa vào đường ghi (đường ghi dùng data()). data_json chỉ đổi cùng lúc với scanned_at (scan). row phải còn gắn session."""
+    if row is None:
+        return {}
+    if row.id is None or row.scanned_at is None:
+        return data(row)
+    with _parsed_lock:
+        hit = _parsed.get(row.firewall_id)
+    if hit and hit[0] == row.scanned_at:
+        return hit[1]
+    d = data(row)
+    with _parsed_lock:
+        _parsed[row.firewall_id] = (row.scanned_at, d)
+    return d
 
 
 def can_force(row: GroupCache | None) -> bool:
@@ -308,7 +330,7 @@ def due_for_full(row: GroupCache | None, now: dt.datetime | None = None) -> bool
     if row.status == "error":
         last = _attempts.get(row.firewall_id)
         return last is None or time.monotonic() - last >= settings.GROUP_CACHE_ERROR_RETRY_MINUTES * 60
-    full_at = _full_at(data(row))
+    full_at = _full_at(view(row))
     if full_at is None or now - full_at >= dt.timedelta(minutes=settings.GROUP_CACHE_TTL_MINUTES):
         return True
     slot = _last_daily_slot(now)

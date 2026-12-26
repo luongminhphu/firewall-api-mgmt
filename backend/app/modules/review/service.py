@@ -93,7 +93,12 @@ def update_settings(db: Session, data: dict, *, actor: str, client_ip: str) -> d
 def contact_teams(db: Session, email: str) -> set[str]:
     """team_key mà `email` là đại diện."""
     e = (email or "").lower()
-    return {c.team_key for c in db.scalars(select(VpnTeamContact)) if e and e in c.emails.split(",")}
+    if not e:
+        return set()
+    # LIKE chỉ lọc thô (đỡ nạp mọi team); quyền vẫn quyết định bằng so khớp chính xác từng địa chỉ
+    rows = db.execute(select(VpnTeamContact.team_key, VpnTeamContact.emails)
+                      .where(VpnTeamContact.emails.contains(e, autoescape=True)))
+    return {key for key, emails in rows if e in emails.split(",")}
 
 
 def is_contact(db: Session, email: str) -> bool:
@@ -322,36 +327,50 @@ def item_dict(it: ReviewItem) -> dict:
 def summary(db: Session, cid: int) -> dict:
     rows = db.execute(select(ReviewItem.scope, ReviewItem.decision, func.count()).where(ReviewItem.campaign_id == cid)
                       .group_by(ReviewItem.scope, ReviewItem.decision)).all()
+    return _summarize(rows, _team_names(db))
+
+
+def _team_names(db: Session) -> dict[str, str]:
+    return dict(db.execute(select(VpnTeamContact.team_key, VpnTeamContact.team)).all())
+
+
+def _summarize(rows, names: dict[str, str]) -> dict:
+    """rows: (scope, decision, số mục)."""
     totals = {k: 0 for k in ("pending", "keep", "revoke", "change", "no_response")}
     scopes: dict[str, dict] = {}
     for scope, dec, n in rows:
         totals[dec] = totals.get(dec, 0) + n
         sc = scopes.setdefault(scope, {k: 0 for k in totals})
         sc[dec] = sc.get(dec, 0) + n
-    names = {c.team_key: c.team for c in db.scalars(select(VpnTeamContact))}
     by_scope = [{"scope": s, "name": "Infra" if s == "infra" else names.get(s, s), **c,
                  "total": sum(c.values())} for s, c in sorted(scopes.items(), key=lambda x: (x[0] != "infra", x[0]))]
     return {"totals": {**totals, "total": sum(totals.values())}, "by_scope": by_scope}
 
 
-def campaign_dict(c: ReviewCampaign, db: Session) -> dict:
+def campaign_dict(c: ReviewCampaign, db: Session, counts: dict | None = None) -> dict:
     return {"id": c.id, "period_key": c.period_key, "name": c.name, "status": c.status,
             "due_date": c.due_date.isoformat(), "created_by": c.created_by, "created_at": _iso(c.created_at),
-            "closed_by": c.closed_by, "closed_at": _iso(c.closed_at), **summary(db, c.id)}
+            "closed_by": c.closed_by, "closed_at": _iso(c.closed_at), **(counts or summary(db, c.id))}
 
 
 def campaigns(db: Session) -> list[dict]:
-    return [campaign_dict(c, db) for c in db.scalars(select(ReviewCampaign).order_by(ReviewCampaign.id.desc()))]
+    by_camp: dict[int, list] = {}
+    for cid, *row in db.execute(select(ReviewItem.campaign_id, ReviewItem.scope, ReviewItem.decision, func.count())
+                                .group_by(ReviewItem.campaign_id, ReviewItem.scope, ReviewItem.decision)):
+        by_camp.setdefault(cid, []).append(row)
+    names = _team_names(db)
+    return [campaign_dict(c, db, _summarize(by_camp.get(c.id, []), names))
+            for c in db.scalars(select(ReviewCampaign).order_by(ReviewCampaign.id.desc()))]
 
 
 def items(db: Session, cid: int, *, scopes: set[str] | None = None, decision: str = "", q: str = "") -> list[dict]:
-    stmt = select(ReviewItem).where(ReviewItem.campaign_id == cid).order_by(ReviewItem.scope, ReviewItem.kind,
-                                                                            ReviewItem.title)
+    stmt = select(*ReviewItem.__table__.c).where(ReviewItem.campaign_id == cid).order_by(
+        ReviewItem.scope, ReviewItem.kind, ReviewItem.title)
     if scopes is not None:
         stmt = stmt.where(ReviewItem.scope.in_(scopes or {"__none__"}))
     if decision:
         stmt = stmt.where(ReviewItem.decision == decision)
-    rows = [item_dict(i) for i in db.scalars(stmt)]
+    rows = [item_dict(i) for i in db.execute(stmt)]
     if q:
         n = q.lower().strip()
         rows = [r for r in rows if n in json.dumps(r, ensure_ascii=False).lower()]

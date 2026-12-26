@@ -9,7 +9,7 @@ import datetime as dt
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
@@ -40,9 +40,9 @@ def _file(rep: dict, kind: str, who: str, logo=None) -> tuple[str, bytes]:
     return name, build(rep, generated_by=who, generated_at=_now_vn(), logo=logo)
 
 
-def _build(db: Session, days: int | None, date_from: str | None, date_to: str | None) -> dict:
+def _build(db: Session, days: int | None, date_from: str | None, date_to: str | None, fn=data.build) -> dict:
     try:
-        return data.build(db, days, date_from=date_from or None, date_to=date_to or None)
+        return fn(db, days, date_from=date_from or None, date_to=date_to or None)
     except data.RangeError as exc:
         raise AppError(400, str(exc)) from exc
 
@@ -70,7 +70,7 @@ _TO = Query(default="", alias="to", max_length=10)
 @router.get("/api/reports/summary")
 def report_summary(days: int | None = _DAYS, date_from: str = _FROM, date_to: str = _TO,
                    db: Session = Depends(get_session), p: dict = Depends(viewer)):
-    return data.to_json(_build(db, days, date_from, date_to))
+    return JSONResponse(_build(db, days, date_from, date_to, data.summary))
 
 
 @router.get("/api/reports/blocks.pdf")

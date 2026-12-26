@@ -5,6 +5,8 @@ Nghiệp vụ nằm ở modules/*, xác thực ở auth/*, hạ tầng ở core/
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -130,6 +132,34 @@ _FRONTEND = os.getenv(
     os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "frontend"),
 )
 _NO_CACHE = "no-cache, must-revalidate"
+_IMMUTABLE = "public, max-age=31536000, immutable"
+_FONT_CACHE = "public, max-age=604800"  # tên tệp cố định, fonts.css gọi không kèm ?v
+_hash_memo: dict = {}  # đường dẫn → ((mtime_ns, size), băm)
+
+
+def _stat_key(path: str) -> tuple:
+    st = os.stat(path)
+    return st.st_mtime_ns, st.st_size
+
+
+def _asset_hash(path: str) -> str:
+    key = _stat_key(path)
+    memo = _hash_memo.get(path)
+    if not memo or memo[0] != key:
+        with open(path, "rb") as f:
+            memo = _hash_memo[path] = key, hashlib.sha256(f.read()).hexdigest()[:12]
+    return memo[1]
+
+
+def _assets() -> dict:
+    """URL tương đối (js/…, *.css) → đường dẫn tệp; chỉ những URL này được gắn ?v."""
+    found = {n: os.path.join(_FRONTEND, n) for n in os.listdir(_FRONTEND) if n.endswith(".css")}
+    for root, _, names in os.walk(os.path.join(_FRONTEND, "js")):
+        for name in names:
+            if name.endswith(".js"):
+                path = os.path.join(root, name)
+                found[os.path.relpath(path, _FRONTEND).replace(os.sep, "/")] = path
+    return dict(sorted(found.items()))
 
 
 @app.middleware("http")
@@ -137,21 +167,42 @@ async def _static_no_cache(request: Request, call_next):
     """Bắt trình duyệt / reverse proxy luôn kiểm tra lại file tĩnh (ETag → 304),
     tránh tình trạng index.html mới chạy với module JS cũ sau khi nâng cấp."""
     response = await call_next(request)
-    if not request.url.path.startswith("/api/") and "cache-control" not in response.headers:
-        response.headers["Cache-Control"] = _NO_CACHE
+    path = request.url.path
+    if not path.startswith("/api/") and "cache-control" not in response.headers:
+        cache = _NO_CACHE
+        if response.status_code in (200, 304):
+            v = request.query_params.get("v")
+            if path.endswith(".woff2"):
+                cache = _FONT_CACHE
+            elif v:
+                # chỉ immutable khi v đúng nội dung đang có (2 pod khác phiên bản → vẫn no-cache)
+                file = _assets().get(path.lstrip("/"))
+                if file and v == _asset_hash(file):
+                    cache = _IMMUTABLE
+        response.headers["Cache-Control"] = cache
     return response
 
 
+_index_memo: tuple = (None, "")
+
+
 def _render_index() -> HTMLResponse:
-    with open(os.path.join(_FRONTEND, "index.html"), encoding="utf-8") as f:
-        html = f.read()
-    v = settings.APP_VERSION
-    html = html.replace('src="js/main.js"', f'src="js/main.js?v={v}"').replace(
-        'href="styles.css"', f'href="styles.css?v={v}"'
-    ).replace('href="theme.css"', f'href="theme.css?v={v}"').replace(
-        'href="fonts.css"', f'href="fonts.css?v={v}"'
-    )
-    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
+    global _index_memo
+    index = os.path.join(_FRONTEND, "index.html")
+    assets = _assets()
+    key = tuple((p, _stat_key(p)) for p in (index, *assets.values()))
+    if _index_memo[0] != key:
+        with open(index, encoding="utf-8") as f:
+            html = f.read()
+        urls = {u: f"{u}?v={_asset_hash(p)}" for u, p in assets.items()}
+        for u, versioned in urls.items():
+            html = html.replace(f'src="{u}"', f'src="{versioned}"').replace(f'href="{u}"', f'href="{versioned}"')
+        # URL tương đối để vẫn đúng khi app nằm dưới đường dẫn con; import map phải đứng trước mọi module
+        modules = {f"./{u}": f"./{v}" for u, v in urls.items() if u.endswith(".js")}
+        head = f'<script type="importmap">{json.dumps({"imports": modules})}</script>\n' + "".join(
+            f'<link rel="modulepreload" href="{v}" />\n' for v in modules.values())
+        _index_memo = key, html.replace("</head>", head + "</head>", 1)
+    return HTMLResponse(_index_memo[1], headers={"Cache-Control": "no-store"})
 
 
 if os.path.isdir(_FRONTEND):
@@ -161,4 +212,5 @@ if os.path.isdir(_FRONTEND):
     def _index():
         return _render_index()
 
+    _render_index()  # băm sẵn lúc khởi động
     app.mount("/", StaticFiles(directory=_FRONTEND, html=True), name="frontend")

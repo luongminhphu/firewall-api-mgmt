@@ -12,10 +12,12 @@ Phương thức chặn:
 from __future__ import annotations
 
 import datetime as dt
+import threading
+from bisect import bisect_left
 from collections import Counter, defaultdict
 from statistics import median
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from ...core.models import AutoBlockMessage, AutoBlockRequest, GroupChange
@@ -107,49 +109,82 @@ def source_of(ch: GroupChange) -> str:
     return SOURCE_LABEL.get(ch.source or "", ch.source)
 
 
-def build(db: Session, days: int | None = 7, now: dt.datetime | None = None, *, date_from: str | None = None,
-          date_to: str | None = None) -> dict:
-    start, end, days, label = resolve(days, date_from, date_to, now)
-    s_utc, e_utc = start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
-    adds = list(db.scalars(select(GroupChange).where(GroupChange.change_type == "add", GroupChange.ts >= s_utc,
-                                                     GroupChange.ts < e_utc, GroupChange.group_name == BLOCK_GROUP,
-                                                     or_(GroupChange.source.is_(None), GroupChange.source != "group-sync")).order_by(GroupChange.ts, GroupChange.id)))
+def _blocks(db: Session, start: dt.datetime, s_utc: dt.datetime, e_utc: dt.datetime, days: int,
+            keep_entries: bool) -> dict:
+    """Phần số liệu tính từ group_changes. keep_entries=False: đọc theo dòng, không giữ từng lượt (tiết kiệm RAM)."""
+    G = GroupChange
+    times: dict[dt.datetime, tuple] = {}  # các dòng cùng lô cùng ts → đổi giờ một lần
+
+    def conv(t):
+        c = times.get(t)
+        if c is None:
+            u = _utc(t)
+            c = times[t] = (u, u.astimezone(VN_TZ))
+        return c
+
     # mọi lần gỡ sau đầu kỳ (kể cả sửa ngoài app) — để biết IP còn đang bị chặn không
-    removes = list(db.scalars(select(GroupChange).where(
-        GroupChange.change_type.in_(("remove", "drift_remove")), GroupChange.ts >= s_utc,
-        GroupChange.group_name == BLOCK_GROUP).order_by(GroupChange.ts)))
-    rm_by: dict[tuple, list[GroupChange]] = defaultdict(list)
-    for r in removes:
-        rm_by[(r.firewall_id, r.value)].append(r)
+    rm_by: dict[tuple, tuple[list, list]] = defaultdict(lambda: ([], []))
+    removed_in_period = 0
+    for r in db.execute(select(G.ts, G.firewall_id, G.value, G.actor, G.actor_name).where(
+            G.change_type.in_(("remove", "drift_remove")), G.ts >= s_utc,
+            G.group_name == BLOCK_GROUP).order_by(G.ts).execution_options(yield_per=2000)):
+        u, v = conv(r.ts)
+        ts_list, info = rm_by[(r.firewall_id, r.value)]
+        ts_list.append(u)
+        info.append((v, r.actor_name or r.actor or "ngoài app"))
+        removed_in_period += u < e_utc
 
     entries = []
-    for a in adds:
-        later = next((r for r in rm_by[(a.firewall_id, a.value)] if _utc(r.ts) >= _utc(a.ts)), None)
-        m = method_of(a)
-        entries.append({
-            "ts": vn(a.ts), "ip": a.value, "object": a.object_name, "firewall": a.firewall_name,
-            "method": m, "method_label": METHOD_LABEL[m], "actor": a.actor,
-            "actor_name": "Tự động chặn (Teams)" if m == "auto" else (a.actor_name or a.actor),
-            "source": source_of(a), "reason": a.reason or "",
-            "removed_at": vn(later.ts) if later else None,
-            "removed_by": (later.actor_name or later.actor or "ngoài app") if later else "",
-            "status": "Đã gỡ" if later else "Đang chặn",
-        })
+    by_ip: dict[str, dict] = {}                       # theo IP (gộp nhiều firewall)
+    daily_sets: dict[dt.date, dict[str, set]] = {     # theo ngày (IP duy nhất trong ngày, theo phương thức)
+        start.date() + dt.timedelta(days=i): {"manual": set(), "auto": set()} for i in range(days)}
+    actor_ips: dict[str, set] = defaultdict(set)      # theo người thực hiện
+    actor_n: Counter = Counter()
+    actor_m: dict[str, str] = {}
+    uniq: dict[str, set] = {"manual": set(), "auto": set()}
+    method_n: Counter = Counter()
+    fw_names: set = set()
 
-    # ---- theo IP (gộp nhiều firewall)
-    by_ip: dict[str, dict] = {}
-    for e in entries:
-        d = by_ip.setdefault(e["ip"], {"ip": e["ip"], "first": e["ts"], "last": e["ts"], "methods": set(),
-                                       "firewalls": [], "actors": [], "sources": [], "reason": e["reason"],
-                                       "blocked_fw": 0, "count": 0})
-        d["last"] = e["ts"]
+    adds = select(G.ts, G.value, G.object_name, G.firewall_id, G.firewall_name, G.actor, G.actor_name, G.source,
+                  G.reason).where(G.change_type == "add", G.ts >= s_utc, G.ts < e_utc, G.group_name == BLOCK_GROUP,
+                                  or_(G.source.is_(None), G.source != "group-sync")).order_by(G.ts, G.id)
+    for a in db.execute(adds.execution_options(yield_per=2000)):
+        u, ts = conv(a.ts)
+        rm_ts, rm_info = rm_by.get((a.firewall_id, a.value), ((), ()))
+        i = bisect_left(rm_ts, u)                     # lần gỡ đầu tiên từ lúc chặn trở đi
+        later = rm_info[i] if i < len(rm_ts) else None
+        m = method_of(a)
+        ip, fw = a.value, a.firewall_name
+        actor = "Tự động chặn (Teams)" if m == "auto" else (a.actor_name or a.actor)
+        source = source_of(a)
+        if keep_entries:
+            entries.append({
+                "ts": ts, "ip": ip, "object": a.object_name, "firewall": fw,
+                "method": m, "method_label": METHOD_LABEL[m], "actor": a.actor, "actor_name": actor,
+                "source": source, "reason": a.reason or "",
+                "removed_at": later[0] if later else None, "removed_by": later[1] if later else "",
+                "status": "Đã gỡ" if later else "Đang chặn",
+            })
+        d = by_ip.get(ip)
+        if d is None:
+            d = by_ip[ip] = {"ip": ip, "first": ts, "last": ts, "methods": set(), "firewalls": [], "actors": [],
+                             "sources": [], "reason": a.reason or "", "blocked_fw": 0, "count": 0}
+        d["last"] = ts
         d["count"] += 1
-        d["methods"].add(e["method"])
-        for k, v in (("firewalls", e["firewall"]), ("actors", e["actor_name"]), ("sources", e["source"])):
+        d["methods"].add(m)
+        for k, v in (("firewalls", fw), ("actors", actor), ("sources", source)):
             if v and v not in d[k]:
                 d[k].append(v)
-        if e["status"] == "Đang chặn":
+        if not later:
             d["blocked_fw"] += 1
+        daily_sets.setdefault(ts.date(), {"manual": set(), "auto": set()})[m].add(ip)
+        actor_ips[actor].add(ip)
+        actor_n[actor] += 1
+        actor_m[actor] = METHOD_LABEL[m]
+        uniq[m].add(ip)
+        method_n[m] += 1
+        fw_names.add(fw)
+
     ips = []
     for d in by_ip.values():
         meth = "auto" if d["methods"] == {"auto"} else "manual" if d["methods"] == {"manual"} else "mixed"
@@ -157,39 +192,37 @@ def build(db: Session, days: int | None = 7, now: dt.datetime | None = None, *, 
                     "method_label": {"auto": "Tự động", "manual": "Thủ công", "mixed": "Thủ công + Tự động"}[meth],
                     "status": "Đang chặn" if d["blocked_fw"] else "Đã gỡ"})
     ips.sort(key=lambda x: x["first"], reverse=True)
-
-    # ---- theo ngày (IP duy nhất trong ngày, theo phương thức)
-    daily_sets: dict[dt.date, dict[str, set]] = {}
-    for i in range(days):
-        daily_sets[start.date() + dt.timedelta(days=i)] = {"manual": set(), "auto": set()}
-    for e in entries:
-        daily_sets.setdefault(e["ts"].date(), {"manual": set(), "auto": set()})[e["method"]].add(e["ip"])
     daily = [{"date": d, "manual": len(v["manual"]), "auto": len(v["auto"]),
               "total": len(v["manual"] | v["auto"])} for d, v in sorted(daily_sets.items())]
-
-    # ---- theo người thực hiện
-    actor_ips: dict[str, set] = defaultdict(set)
-    actor_n: Counter = Counter()
-    actor_m: dict[str, str] = {}
-    for e in entries:
-        actor_ips[e["actor_name"]].add(e["ip"])
-        actor_n[e["actor_name"]] += 1
-        actor_m[e["actor_name"]] = e["method_label"]
     actors = sorted(({"actor": k, "method_label": actor_m[k], "ips": len(v), "actions": actor_n[k]}
                      for k, v in actor_ips.items()), key=lambda x: (-x["ips"], x["actor"]))
+    summary = {
+        "unique_ips": len(by_ip), "actions": sum(method_n.values()),
+        "manual_ips": len(uniq["manual"]), "auto_ips": len(uniq["auto"]),
+        "manual_actions": method_n["manual"], "auto_actions": method_n["auto"],
+        "firewalls": len(fw_names),
+        "still_blocked": sum(1 for i in ips if i["status"] == "Đang chặn"),
+        "removed_in_period": removed_in_period,
+        "auto_share": round(100 * len(uniq["auto"]) / len(by_ip)) if by_ip else 0,
+    }
+    return {"summary": summary, "daily": daily, "actors": actors, "ips": ips, "entries": entries}
 
-    # ---- tự động chặn (lệnh SOC qua Teams)
-    reqs = list(db.scalars(select(AutoBlockRequest).where(AutoBlockRequest.created_at >= s_utc,
-                                                          AutoBlockRequest.created_at < e_utc)))
+
+def _autoblock(db: Session, s_utc: dt.datetime, e_utc: dt.datetime) -> dict:
+    """Tự động chặn (lệnh SOC qua Teams). Dòng lệnh bị sửa trạng thái nên luôn tính lại, không cache."""
+    R = AutoBlockRequest
+    reqs = db.execute(select(R.message_id, R.mode, R.status, R.blocked_at, R.decided_by, R.whitelist).where(
+        R.created_at >= s_utc, R.created_at < e_utc)).all()
     msg_ts = {}
     if reqs:
         ids = {r.message_id for r in reqs}
-        msg_ts = {m.id: _utc(m.created_at) for m in db.scalars(select(AutoBlockMessage).where(AutoBlockMessage.id.in_(ids)))}
+        msg_ts = {i: _utc(t) for i, t in db.execute(select(AutoBlockMessage.id, AutoBlockMessage.created_at)
+                                                    .where(AutoBlockMessage.id.in_(ids)))}
     lat = [(_utc(r.blocked_at) - msg_ts[r.message_id]).total_seconds() for r in reqs
            if r.mode == "auto" and r.blocked_at and msg_ts.get(r.message_id)]
     lat = [x for x in lat if x >= 0]
     st = Counter(r.status for r in reqs)
-    ab = {
+    return {
         "requests": len(reqs),
         "auto": sum(1 for r in reqs if r.mode == "auto"),
         "approved": sum(1 for r in reqs if r.mode == "pending" and r.decided_by and r.status in ("blocked", "unblocked")),
@@ -201,20 +234,44 @@ def build(db: Session, days: int | None = 7, now: dt.datetime | None = None, *, 
         "latency_max": max(lat) if lat else None,
     }
 
-    uniq_manual = {e["ip"] for e in entries if e["method"] == "manual"}
-    uniq_auto = {e["ip"] for e in entries if e["method"] == "auto"}
-    summary = {
-        "unique_ips": len(by_ip), "actions": len(entries),
-        "manual_ips": len(uniq_manual), "auto_ips": len(uniq_auto),
-        "manual_actions": sum(1 for e in entries if e["method"] == "manual"),
-        "auto_actions": sum(1 for e in entries if e["method"] == "auto"),
-        "firewalls": len({e["firewall"] for e in entries}),
-        "still_blocked": sum(1 for i in ips if i["status"] == "Đang chặn"),
-        "removed_in_period": sum(1 for r in removes if _utc(r.ts) < e_utc),
-        "auto_share": round(100 * len(uniq_auto) / len(by_ip)) if by_ip else 0,
-    }
-    return {"days": days, "label": label, "start": start, "end": end, "summary": summary, "daily": daily, "actors": actors,
-            "autoblock": ab, "ips": ips, "entries": entries}
+
+def build(db: Session, days: int | None = 7, now: dt.datetime | None = None, *, date_from: str | None = None,
+          date_to: str | None = None) -> dict:
+    start, end, days, label = resolve(days, date_from, date_to, now)
+    s_utc, e_utc = start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
+    return {"days": days, "label": label, "start": start, "end": end,
+            **_blocks(db, start, s_utc, e_utc, days, True), "autoblock": _autoblock(db, s_utc, e_utc)}
+
+
+# Cache /summary: group_changes chỉ thêm (nối chuỗi băm trong khóa nên id commit theo thứ tự) → max(id) là phiên bản.
+_CACHE: dict[tuple, dict] = {}
+_CACHE_LOCK = threading.Lock()
+_CACHE_MAX = 16
+
+
+def summary(db: Session, days: int | None = 7, *, date_from: str | None = None, date_to: str | None = None,
+            limit: int = 1000) -> dict:
+    """Như to_json(build(...)) nhưng không giữ từng lượt, có cache phần group_changes. Không được sửa kết quả."""
+    start, end, days, label = resolve(days, date_from, date_to)
+    s_utc, e_utc = start.astimezone(dt.timezone.utc), end.astimezone(dt.timezone.utc)
+    current = end < start + dt.timedelta(days=days)   # kỳ kết thúc "hiện tại"
+    ver = db.scalar(select(func.max(GroupChange.id)))  # đọc TRƯỚC các dòng
+    key = (start, days, current, limit, ver)
+    with _CACHE_LOCK:
+        part = _CACHE.get(key)
+    if part is None:
+        part = _blocks(db, start, s_utc, e_utc, days, False)
+        del part["entries"]
+        part["ips_total"] = len(part["ips"])
+        part["ips"] = part["ips"][:limit]
+        # pod khác lệch giờ ghi dòng ts >= end: kỳ "hiện tại" lần sau sẽ tính dòng đó mà max(id) không đổi → không cache
+        if not current or db.scalar(select(GroupChange.id).where(GroupChange.ts >= e_utc).limit(1)) is None:
+            with _CACHE_LOCK:
+                _CACHE[key] = part
+                while len(_CACHE) > _CACHE_MAX:
+                    del _CACHE[next(iter(_CACHE))]
+    return to_json({"days": days, "label": label, "start": start, "end": end, **part,
+                    "autoblock": _autoblock(db, s_utc, e_utc)}, limit)
 
 
 def to_json(rep: dict, limit: int = 1000) -> dict:
@@ -233,7 +290,7 @@ def to_json(rep: dict, limit: int = 1000) -> dict:
                  "method_label": i["method_label"], "firewalls": i["firewalls"], "actors": i["actors"],
                  "sources": i["sources"], "reason": i["reason"], "status": i["status"], "count": i["count"]}
                 for i in rep["ips"][:limit]],
-        "ips_total": len(rep["ips"]),
+        "ips_total": rep.get("ips_total", len(rep["ips"])),
     }
 
 

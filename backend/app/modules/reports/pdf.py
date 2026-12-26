@@ -24,6 +24,7 @@ from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas as rl_canvas
 from reportlab.platypus import (CondPageBreak, Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate,
@@ -288,17 +289,37 @@ def build_pdf(rep: dict, *, generated_by: str, generated_at: str,
                            S["note"]))
     story.append(Spacer(1, 4))
     ip_rows = [["IP / CIDR", "Thời gian thực hiện", "Phương thức", "Người / nguồn", "Firewall", "Trạng thái", "Lý do"]]
+    ip_w = [W * f for f in (0.12, 0.12, 0.09, 0.17, 0.15, 0.08, 0.27)]
+    # Paragraph chiếm phần lớn thời gian dựng: ô chắc chắn một dòng dùng chuỗi thường, ô nội dung trùng dùng chung Paragraph
+    # (cùng cột = cùng bề rộng nên dùng chung được)
+    paras: dict[tuple, Paragraph] = {}
+
+    def para(markup: str, col: int) -> Paragraph:
+        p = paras.get((markup, col))
+        if p is None:
+            p = paras[markup, col] = Paragraph(markup, S["cell"])
+        return p
+
+    def one(text: str, col: int):
+        # 10 = lề trái + phải của ô; khoảng trắng thừa thì để Paragraph gộp như cũ
+        if text == " ".join(text.split()) and stringWidth(text, "Inter", 8) <= ip_w[col] - 10:
+            return text
+        return para(_esc(text), col)
+
     for i in rep["ips"]:
-        status = Paragraph(f'<font color="{"#187A2C" if i["status"] == "Đang chặn" else "#474747"}">{i["status"]}</font>',
-                           S["cell"])
-        ip_rows.append([Paragraph(_esc(i["ip"]), S["mono"]), Paragraph(fmt(i["first"]), S["cell"]),
-                        i["method_label"], Paragraph(_esc(", ".join(i["actors"])) + "<br/>"
-                                                     f'<font color="#474747">{_esc(", ".join(i["sources"]))}</font>', S["cell"]),
-                        Paragraph(_esc(", ".join(i["firewalls"])), S["cell"]), status,
-                        Paragraph(_esc(i["reason"][:300]), S["cell"])])
-    if len(ip_rows) == 1:
+        status = para(f'<font color="{"#187A2C" if i["status"] == "Đang chặn" else "#474747"}">{i["status"]}</font>', 5)
+        ip_rows.append([one(i["ip"], 0), one(fmt(i["first"]), 1), i["method_label"],
+                        para(_esc(", ".join(i["actors"])) + "<br/>"
+                             f'<font color="#474747">{_esc(", ".join(i["sources"]))}</font>', 3),
+                        one(", ".join(i["firewalls"]), 4), status, one(i["reason"][:300], 6)])
+    empty = not rep["ips"]
+    if empty:
         ip_rows.append(["—", "", "", "Không có IP nào bị chặn trong kỳ", "", "", ""])
-    story.append(_grid(ip_rows, [W * 0.12, W * 0.12, W * 0.09, W * 0.17, W * 0.15, W * 0.08, W * 0.27]))
+    ip_tbl = _grid(ip_rows, ip_w)
+    if not empty:  # chuỗi thường vẽ giống style "cell"
+        ip_tbl.setStyle(TableStyle([cmd for col in (0, 1, 4, 6) for cmd in (
+            ("LEADING", (col, 1), (col, -1), S["cell"].leading), ("TEXTCOLOR", (col, 1), (col, -1), INK))]))
+    story.append(ip_tbl)
 
     _NumberedCanvas.footer = (f"Security Operations · Báo cáo chặn IP · "
                               f"{fmt(rep['start'])[:10]} – {fmt(rep['end'])[:10]}")

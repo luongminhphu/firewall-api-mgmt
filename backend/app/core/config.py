@@ -168,7 +168,7 @@ class Settings:
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "").strip()
 
     APP_NAME: str = "Security Operations"
-    APP_VERSION: str = "2.13.1"
+    APP_VERSION: str = "2.14.0"
 
     @property
     def auth_modes(self) -> list[str]:

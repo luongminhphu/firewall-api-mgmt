@@ -177,7 +177,8 @@ class GroupCache(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     firewall_id: Mapped[int] = mapped_column(Integer, unique=True, index=True)
     group_name: Mapped[str] = mapped_column(String(120))
-    data_json: Mapped[str] = mapped_column(Text, default="{}")  # {description, ip_family, total, exists, members[]}
+    # deferred: cột lớn (vài MB), chỉ nạp khi thật sự cần nội dung
+    data_json: Mapped[str] = mapped_column(Text, default="{}", deferred=True)  # {description, ip_family, total, exists, members[]}
     status: Mapped[str] = mapped_column(String(16), default="ok")  # ok | error
     error: Mapped[str] = mapped_column(Text, default="")
     scanned_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

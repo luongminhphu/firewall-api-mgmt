@@ -11,7 +11,7 @@ import io
 from typing import Any, Literal
 
 from fastapi import APIRouter, Body, Depends, Query, Request
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -77,13 +77,14 @@ def my_review(decision: str = Query(default="", max_length=16), db: Session = De
     teams = service.contact_teams(db, p["user"])
     scopes = set(teams) | ({"infra"} if p["role"] == "admin" else set())
     camp = db.scalar(select(ReviewCampaign).where(ReviewCampaign.status == "open").order_by(ReviewCampaign.id.desc()))
-    names = {s["scope"]: s["name"] for s in service.summary(db, camp.id)["by_scope"]} if camp else {}
-    return {
-        "campaign": ({k: v for k, v in service.campaign_dict(camp, db).items() if k != "by_scope"} if camp else None),
+    info = service.campaign_dict(camp, db) if camp else {}
+    names = {s["scope"]: s["name"] for s in info.pop("by_scope", [])}
+    return JSONResponse({
+        "campaign": info or None,
         "scopes": [{"scope": s, "name": names.get(s, "Infra" if s == "infra" else s)} for s in sorted(scopes)],
         "items": service.items(db, camp.id, scopes=scopes, decision=decision) if camp else [],
         "is_admin": p["role"] == "admin",
-    }
+    })
 
 
 @router.post("/api/review/items/{item_id}/decision")
@@ -116,7 +117,7 @@ def review_items(cid: int, scope: str = Query(default="", max_length=160), decis
                  q: str = Query(default="", max_length=120), db: Session = Depends(get_session),
                  p: dict = Depends(viewer)):
     _camp(db, cid)
-    return {"items": service.items(db, cid, scopes={scope} if scope else None, decision=decision, q=q)}
+    return JSONResponse({"items": service.items(db, cid, scopes={scope} if scope else None, decision=decision, q=q)})
 
 
 @router.get("/api/review/verify")

@@ -1,59 +1,34 @@
 # Mục tiêu
-Người được cấp quyền đích danh bấm **Mở cửa / Đóng cửa** các phòng máy chủ ngay trong app (v2.13.0), qua máy chủ
-BioStar 2 dùng chung của công ty. Mở cửa bắt buộc nhập lý do; mọi lần mở / đóng qua app đều ghi người thực hiện để đối soát.
-
+v2.14.0: giảm mạnh thời gian xử lý và RAM của app, đo bằng `tools/perf_bench.py` trên PostgreSQL giả lập lớn (5 firewall × 4.000 IP, 200k dòng lịch sử,
+300k audit, 10k tài khoản VPN, 2k rule). Người dùng muốn > 100 lần: đạt ở nơi thuật toán cho phép, báo số thật ở nơi khác.
+# Số đo gốc (ms, trung vị)
+Báo cáo 366 ngày 4850 (RAM đỉnh 884 MB, pod giới hạn 512Mi → bị kill) · Excel 30 ngày 9536 · PDF 30 ngày 4173 · CSV lịch sử 3418 (774 MB) · verify 200k dòng 2489
+· lịch sử 500 lô 395 · VPN rule 360 (1,7 MB, trang Tổng quan chỉ dùng số tổng) · VPN tài khoản 271 · chi tiết 1 rule 130 · tổng quan cache 103
+· group-cache (hỏi vài giây/lần) 25 · bóc 2.000 IP với whitelist 1.000 dòng 1261 (tuyến tính theo whitelist, cho phép tới 100.000 dòng) · mở lại trang: 46 request
 # Ngoài phạm vi
-- Duyệt trước, mã / thẻ tạm cho đối tác (chủ sản phẩm chọn "nút mở cửa trực tiếp", 26/12/2026).
-- Lock (chặn mọi người). Đồng bộ log quẹt thẻ tại cửa từ BioStar (vẫn nằm trong BioStar).
-- Gọi máy chủ BioStar thật. Mọi thử nghiệm dùng mock.
-
+Thời gian chờ firewall / Teams / BioStar / SMTP. Không thêm dependency, extension PostgreSQL, Redis, thêm pod. Không cache kết quả kiểm tra chuỗi băm (phải đọc lại toàn bộ thì mới phát hiện sửa).
 # Ràng buộc & quyết định
-- D1: MỘT máy chủ BioStar 2, nhiều cửa. Cấu hình ở app_settings `door.settings` (mẫu `modules/license/settings.py`), mật khẩu AES-256-GCM,
-  API chỉ trả `has_password`. `enabled` mặc định false = công tắc tắt khẩn cấp. Đổi `base_url` mà không gửi mật khẩu mới → xoá mật khẩu cũ.
-- D2: `integrations/biostar/policy.py` là điểm chặn duy nhất: allowlist đúng 6 lệnh login, logout, doors/status, doors/open, doors/unlock, doors/release;
-  open / unlock / release chỉ với door_id quản trị viên đã khai báo, mỗi lần đúng một cửa. Không follow redirect, không tự gửi lại lệnh.
-- D3: Kết quả lệnh có 4 giá trị: `confirmed` (đọc lại trạng thái khớp), `sent` (BioStar nhận, chưa xác nhận), `error` (chắc chắn chưa thực hiện),
-  `unknown` (timeout / đứt mạng / 5xx sau khi gửi). Không bao giờ báo thành công khi chưa chắc.
-- D4: Bảng `door_events` chuỗi băm, chỉ thêm: một dòng `request` ghi + commit TRƯỚC khi gửi lệnh (không ghi được = không gửi), một dòng
-  `result` sau đó, cùng `request_id`. Có request mà thiếu result (pod chết giữa chừng) hiển thị là "Chưa rõ kết quả".
-- D5: Quyền riêng `AppUser.can_door` (mặc định false), kiểm ở mỗi request, lấy từ DB. Quản trị viên cũng phải được cấp. Đăng nhập mật khẩu chung hoặc
-  người không có trong danh sách người dùng → 403. Xem tab / nhật ký: can_door hoặc admin. Cấu hình: admin.
-- D6: Mở cửa: một ô lý do bắt buộc (≥ 5 ký tự sau khi trim, ≤ 500), gợi ý ghi tên người vào; nút Mở bị khoá tới khi nhập đủ, API kiểm lại.
-  Đóng cửa: ghi chú tuỳ chọn, vẫn ghi nhật ký.
-- D7: Mỗi lần mở (trừ `error`) gửi email Infra qua outbox. Lỗi thông báo không đổi kết quả mở cửa.
-- D9 (chủ sản phẩm yêu cầu 26/12/2026): hai kiểu mở. `open` = mở chốt theo thời gian cài trên BioStar rồi tự khoá; `unlock` = mở giữ tới khi có
-  người bấm Khoá cửa (`release`). Cả hai bắt buộc lý do. Trạng thái "đang mở giữ" suy từ door_events (unlock không `error`, chưa có release
-  `confirmed`/`sent` sau đó); thẻ cửa hiện ai mở, từ lúc nào; job nhắc email Infra mỗi 60 phút tới khi khoá (dedupe theo request_id + số giờ).
-  Release phải làm được cả khi công tắc `enabled` đang tắt (tắt khẩn cấp không được làm kẹt cửa đang mở).
-- D10 (sau Gate 1): trước lệnh luôn đọc trạng thái: không đọc được / thiết bị mất kết nối (bit 32) / đang khoá khẩn cấp (256), operator khoá (1024),
-  mở khẩn cấp (512) → `error`, KHÔNG gửi lệnh (không gỡ khoá do bảo vệ đặt trên BioStar). `confirmed`: open = đọc lại thấy unlocked hoặc opened
-  mà trước đó không; unlock = thấy unlocked; release = unlocked rõ ràng là false. release mà vẫn unlocked → `unknown`. Còn lại `sent`.
-  Lỗi trong body (HTTP 200 kèm Response.code khác "0", hoặc code của row khác "0") = `error`. Mở giữ chỉ coi là hết khi release `confirmed`.
-- D11: cấp / thu `can_door`, đặt lại mật khẩu cho người có can_door, đổi cấu hình cửa đều ghi vào chuỗi `door_events` (action `permission` / `config`)
-  và gửi email Infra. Vẫn cho admin tự cấp (có thể chỉ có một admin).
-- D12: repo công khai: code, tài liệu, mẫu nhập KHÔNG ghi tên địa điểm, tên cửa, địa chỉ máy chủ thật.
-- D13 (chủ sản phẩm 26/12/2026): tên trên giao diện: "Mở/đóng tự động" (open) và "Mở/đóng chủ động (có nhắc đóng)" (unlock → release).
-- D14 (Gate 1 bổ sung): release cho can_door HOẶC admin có định danh (managed, không phải mật khẩu chung). Mở chủ động khi cửa đang mở chủ động → 409.
-  Request unlock thiếu result = coi là đang mở. Không cho gỡ / đổi door_id cửa, đổi base_url, xoá mật khẩu khi còn cửa đang mở chủ động → 409.
-  Thẻ cửa đọc trạng thái thật và báo khi lệch với nhật ký. Job nhắc: đọc trạng thái, thấy unlocked rõ ràng false thì ghi release `confirmed` actor `he-thong`.
-- D15 (chủ sản phẩm 26/12/2026, THAY D9 / D10 / D13 phần `open`): cánh cửa không tự khép nên BỎ kiểu mở tự động; allowlist còn 5 lệnh (login, logout, status,
-  unlock, release). Một kiểu mở duy nhất: Mở cửa = unlock, Đóng cửa = release, có nhắc đóng. release `confirmed` cần chốt khoá VÀ cánh cửa không mở;
-  chốt khoá mà cánh cửa còn mở → `sent`, vẫn tiếp tục nhắc.
-- D16 (chủ sản phẩm 26/12/2026, thay mốc 60 phút ở D9): nhắc đóng cửa qua email mỗi 6 giờ kể từ lúc mở, nếu kiểm tra thấy cửa vẫn mở.
-- D8: Cú pháp open / release CHƯA có tài liệu công khai xác nhận (login, status thì có; body DoorCollection theo bài cộng đồng cho unlock / lock).
-  Gom vào một chỗ trong policy.py để sửa nhanh sau khi đối chiếu máy chủ thật.
-- API mới + `can_door` trong /api/users, /api/config: cố ý đổi contract snapshot.
-
+- D1: Nội dung trả về phải GIỐNG HỆT bản cũ (perf_bench so mã băm). Ngoại lệ cố ý: D3.
+- D2: `/api/reports`: đọc cột (tuple) thay ORM; cache kết quả tính trong tiến trình theo phiên bản dữ liệu (max id group_changes; phần autoblock luôn tính lại, C-01). group_changes chỉ thêm
+  nên max(id) đủ làm phiên bản. Cache chỉ giữ bản JSON cho /summary, tối đa 16 mục; không cache quyền, không cache tệp tải.
+- D3: `query_batches` chọn đúng N lô rồi đọc ĐỦ dòng của lô. Bản cũ `limit N*60 dòng` cắt cụt lô lớn (lô 500 IP) → sửa luôn lỗi này.
+- D4: group_cache.data_json `deferred`; bản đã parse giữ trong RAM theo (firewall_id, scanned_at) — data_json chỉ đổi cùng scanned_at. Chỉ đọc, không ai được sửa dict trả về.
+- D5: whitelist: chỉ mục theo độ dài prefix, giữ đúng thứ tự "dòng khớp đầu tiên"; probe là CIDR (không phải /32) → đi đường quét cũ. Fail-closed: kết quả khác bản cũ = lỗi an toàn.
+- D6: hashchain.verify đọc Row thay ORM, dùng CHÍNH hash_payload của model (không viết lại công thức băm).
+- D7: endpoint JSON lớn trả `JSONResponse` trực tiếp (bỏ jsonable_encoder đi qua từng phần tử); dữ liệu đã là kiểu JSON.
+- D8: `/api/vpn/rules?rows=false` chỉ trả số tổng cho trang Tổng quan (thêm tham số, mặc định như cũ).
+- D9: tệp tĩnh gắn `?v=<băm nội dung>` (import map cho module JS) + `Cache-Control: immutable` CHỈ khi v khớp nội dung hiện tại; không khớp → no-cache như cũ (an toàn khi 2 pod khác phiên bản).
 # Tiêu chí hoàn thành (kiểm chứng được)
-- [ ] `bash tests/run_e2e.sh tests/doors_test.py` pass trên SQLite và PostgreSQL
-- [ ] `policy_guard_test.py`, `contract_test.py`, `db_migrate_test.py`, `users_test.py`, `ui_smoke_test.py`, `frontend_lint_test.py` pass
-- [ ] `bash tests/run_all.sh` 0 bộ lỗi
+- [x] `perf_bench.py compare` : mọi nội dung "giống hệt" (trừ D3 nếu có lô bị cắt)
+- [x] RAM đỉnh báo cáo 366 ngày và CSV lịch sử < 400 MB
+- [x] `tests/perf_equiv_test.py`: whitelist chỉ mục == bản quét cũ trên ngẫu nhiên; query_batches lô 500 IP đủ dòng
+- [x] toàn bộ tests/*_test.py pass; contract_test không đổi; bộ liên quan DB pass trên PostgreSQL
 # Task
 | ID | Mô tả | Phụ thuộc | Rủi ro | Trạng thái |
 |----|-------|-----------|--------|------------|
-| T-01 | integrations/biostar + mock + test tầng client / policy | — | Cao | done |
-| T-02 | models, quyền, modules/doors, test E2E, contract | T-01 | Cao | done |
-| T-03 | Giao diện tab Cửa server room + ô quyền ở Người dùng + smoke UI | T-02 | TB | done |
-| T-05 | Xử lý Gate 2 vòng 1 (C-18…C-24) | T-02, T-03 | Cao | done |
-| T-06 | Xử lý Gate 2 vòng 2 (C-27, C-28) | T-05 | Cao | done |
-| T-04 | Tài liệu, CLAUDE.md, version 2.13.0 (Opus) | T-03 | Thấp | done |
+| T-01 | Báo cáo: data.py, router /summary cache, xlsx.py, pdf.py | — | TB | done |
+| T-02 | parse.py + autoblock/settings.whitelist_hit + ipblock/service (list → set) | — | Cao | done |
+| T-03 | changelog, changes_router, group_cache, hashchain, models (deferred), ipblock/router | — | Cao | done |
+| T-04 | VPN (rules, accounts, router), review, overview.js dùng rows=false | — | TB | done |
+| T-05 | main.py: import map + cache tệp tĩnh | — | TB | done |
+| T-06 | Tài liệu, version, đo lại (Opus) | T-01..05 | Thấp | done |

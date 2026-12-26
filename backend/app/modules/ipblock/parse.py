@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from functools import lru_cache
 
 from ...core.config import settings
 from ...integrations.sophos.naming import host_object_name, is_app_owned, legacy_object_name  # noqa: F401
@@ -17,9 +18,10 @@ _IP_RE = re.compile(
 )
 
 
-def safe_networks() -> list[ipaddress.IPv4Network]:
+@lru_cache(maxsize=4)  # khoá là chính chuỗi cấu hình nên đổi SAFE_LIST lúc chạy vẫn có hiệu lực ngay
+def _parse_safe(raw: str) -> tuple:
     nets = []
-    for item in settings.SAFE_LIST.split(","):
+    for item in raw.split(","):
         item = item.strip()
         if not item:
             continue
@@ -27,25 +29,63 @@ def safe_networks() -> list[ipaddress.IPv4Network]:
             nets.append(ipaddress.ip_network(item, strict=False))
         except ValueError:
             continue
-    return nets
+    return tuple(nets)
 
 
-def whitelist_networks(whitelists: list[dict] | None) -> list[tuple[str, str, ipaddress.IPv4Network]]:
-    """Whitelist của Cài đặt › Tự động chặn (HSC, Akamai, đối tác…) → [(tên, dòng, mạng)]."""
+def safe_networks() -> list[ipaddress.IPv4Network]:
+    return list(_parse_safe(settings.SAFE_LIST))
+
+
+def safe_with(extra_safe: list[str] | None) -> list[ipaddress.IPv4Network]:
+    """safe-list cấu hình + mục người dùng nhập thêm; dựng một lần cho cả lô IP."""
+    safe = safe_networks()
+    for item in extra_safe or []:
+        try:
+            safe.append(ipaddress.ip_network(item.strip(), strict=False))
+        except ValueError:
+            continue
+    return safe
+
+
+class Whitelist(tuple):
+    """[(tên, dòng, mạng)] kèm chỉ mục {netmask: {địa chỉ mạng: vị trí nhỏ nhất}}. Là tuple để chỉ mục không thể lệch dữ liệu."""
+
+    def __new__(cls, rows):
+        self = super().__new__(cls, rows)
+        self._masks = {}
+        for pos, (_name, _line, net) in enumerate(self):
+            if net.version == 4:  # mục IPv6 không bao giờ chạm IPv4
+                self._masks.setdefault(int(net.netmask), {}).setdefault(int(net.network_address), pos)
+        return self
+
+    def first(self, addr: int) -> tuple:
+        """Dòng ĐẦU TIÊN (theo thứ tự cấu hình) chứa địa chỉ: () hoặc (mục,)."""
+        hits = [p for mask, nets in self._masks.items() if (p := nets.get(addr & mask)) is not None]
+        return (self[min(hits)],) if hits else ()
+
+
+@lru_cache(maxsize=2)  # khoá là toàn bộ nội dung whitelist: sửa cấu hình là dựng lại, không có bản cũ
+def _build_whitelist(key: tuple) -> Whitelist:
     out = []
-    for wl in whitelists or []:
-        for e in wl.get("entries", []):
+    for name, entries in key:
+        for e in entries:
             try:
-                out.append((wl["name"], e, ipaddress.ip_network(e, strict=False)))
+                out.append((name, e, ipaddress.ip_network(e, strict=False)))
             except ValueError:
                 continue
-    return out
+    return Whitelist(out)
 
 
-def classify(entry: str, extra_safe: list[str] | None = None, whitelist=None, allow=None) -> dict:
+def whitelist_networks(whitelists: list[dict] | None) -> Whitelist:
+    """Whitelist của Cài đặt › Tự động chặn (HSC, Akamai, đối tác…) → [(tên, dòng, mạng)]."""
+    return _build_whitelist(tuple((wl["name"], tuple(es)) for wl in whitelists or [] if (es := wl.get("entries", []))))
+
+
+def classify(entry: str, extra_safe: list[str] | None = None, whitelist=None, allow=None, safe=None) -> dict:
     """Trả về thông tin phân loại một IP/CIDR: hợp lệ, loại, có bị loại trừ không.
     whitelist: kết quả whitelist_networks(); IP chạm whitelist bị loại (whitelist="Akamai: 23.32.0.0/11")
-    trừ khi người dùng chủ động ghi đè (giá trị nằm trong allow)."""
+    trừ khi người dùng chủ động ghi đè (giá trị nằm trong allow).
+    safe: kết quả safe_with(extra_safe) dựng sẵn cho cả lô; None = dựng tại chỗ."""
     entry = entry.strip()
     out = {"value": entry, "valid": False, "kind": "", "excluded": False, "reason": "", "whitelist": ""}
     try:
@@ -68,19 +108,15 @@ def classify(entry: str, extra_safe: list[str] | None = None, whitelist=None, al
         out["reason"] = "Không phải IPv4 hợp lệ"
         return out
 
-    safe = safe_networks()
-    for item in extra_safe or []:
-        try:
-            safe.append(ipaddress.ip_network(item.strip(), strict=False))
-        except ValueError:
-            continue
-
-    for net in safe:
+    for net in safe_with(extra_safe) if safe is None else safe:
         if probe.subnet_of(net) or probe.overlaps(net):
             out.update(excluded=True, reason=f"Nằm trong safe-list ({net})")
             return out
 
-    for name, line, net in whitelist or []:
+    candidates = whitelist or ()
+    if probe.prefixlen == 32 and isinstance(whitelist, Whitelist):  # CIDR rộng hơn phải quét hết
+        candidates = whitelist.first(int(probe.network_address))
+    for name, line, net in candidates:
         if probe.overlaps(net):
             out["whitelist"] = f"{name}: {line}"
             if out["value"] not in (allow or ()):
@@ -101,6 +137,7 @@ def extract(text: str, extra_safe: list[str] | None = None, whitelist=None, allo
     accepted: list[dict] = []
     rejected: list[dict] = []
     seen: set[str] = set()
+    safe = safe_with(extra_safe)
 
     for m in _IP_RE.finditer(text or ""):
         octets = [m.group(i) for i in range(1, 5)]
@@ -111,7 +148,7 @@ def extract(text: str, extra_safe: list[str] | None = None, whitelist=None, allo
                 rejected.append({"value": raw, "valid": False, "kind": "", "excluded": False,
                                  "reason": "Không phải IPv4 hợp lệ (mỗi phần 0–255)", "whitelist": ""})
             continue
-        info = classify(raw, extra_safe, whitelist, allow)
+        info = classify(raw, extra_safe, whitelist, allow, safe)
         key = info["value"]
         if key in seen:
             continue
