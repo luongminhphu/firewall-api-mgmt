@@ -1107,7 +1107,13 @@ button.block-sum { border: 0; background: none; padding: 0; font-family: inherit
 .ov-card--unk b { color: var(--text-muted); }
 
 /* Cửa server room */
-.door-list { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.door-list { display: grid; gap: var(--s5); grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); }
+.door__info, .door__act { display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+.door__act { margin-top: auto; }
+@media (min-width: 900px) { /* chỉ một cửa: thẻ rộng cả hàng, chia hai cột cho khỏi trống */
+  .door:only-child { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); }
+  .door:only-child .door__act { margin-top: 0; }
+}
 .door { gap: var(--s2); overflow-wrap: anywhere; }
 .door .field, .door .row, .door .alert { margin-top: 0; }
 .door textarea { font-family: var(--font-sans); }
@@ -1119,5 +1125,8 @@ button.block-sum { border: 0; background: none; padding: 0; font-family: inherit
 .door-cfg__title { display: inline; }
 #dr-config > summary { cursor: pointer; }
 .door-row > .field { flex: 1 1 160px; }
-#dr-alerts:empty { margin-bottom: calc(-1 * var(--s5)); }
-#dr-config .actions { margin-top: var(--s4); }
+/* vùng role="status" rỗng: rời khỏi lưới để không để lại khoảng trống, vẫn còn cho trình đọc màn hình */
+#panel-doors [role="status"]:empty { position: absolute; }
+#dr-alerts > .alert:first-child { margin-top: 0; }
+#dr-form { display: grid; gap: var(--s4); margin-top: var(--s4); }
+#dr-form > *, #dr-form .field, .door-row:first-child { margin: 0; }

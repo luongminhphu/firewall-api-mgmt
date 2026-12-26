@@ -30,9 +30,9 @@ function newCard(key, i) {
   const el = document.createElement("article");
   el.className = "card door";
   el.dataset.door = key;
-  el.innerHTML = `<p class="tiny muted" data-f="site"></p><h2 data-f="name"></h2>
-    <div data-f="status"></div>
-    <label class="field"><span>Lý do ra vào * <span class="muted">(khi đóng cửa: ghi chú, không bắt buộc)</span></span>
+  el.innerHTML = `<div class="door__info"><p class="tiny muted" data-f="site"></p><h2 data-f="name"></h2>
+    <div data-f="status"></div></div>
+    <div class="door__act"><label class="field"><span>Lý do ra vào * <span class="muted">(khi đóng cửa: ghi chú, không bắt buộc)</span></span>
       <textarea rows="3" minlength="5" maxlength="500" placeholder="Ví dụ: tên người vào, công ty, việc cần làm, số ticket"></textarea></label>
     <p class="tiny muted" data-f="count">0/500</p>
     <div class="row row--tight">
@@ -41,7 +41,7 @@ function newCard(key, i) {
       <button type="button" class="btn" data-act="mark-closed" aria-describedby="door-hint-${i}" hidden>Ghi nhận đã đóng tại chỗ</button>
     </div>
     <p class="tiny muted" id="door-hint-${i}" data-f="hint"></p>
-    <div role="status" tabindex="-1" data-f="result"></div>`;
+    <div role="status" tabindex="-1" data-f="result"></div></div>`;
   return el;
 }
 
@@ -57,9 +57,9 @@ function statusHtml(d) {
     ${s?.warn ? `<p class="alert alert--warn"><strong>Cảnh báo:</strong> ${esc(s.warn)}</p>` : ""}
     ${h ? `<div class="alert alert--warn door__held"><strong>Đang mở từ ${esc(fmtTime(h.since))} bởi ${esc(h.actor_name || h.actor)}</strong>
       <p>Lý do: ${esc(h.note)}</p></div>` : ""}
-    <p class="tiny muted">${l
+    ${h ? "" : `<p class="tiny muted">${l
       ? `Lần mở gần nhất: ${esc(fmtTime(l.ts))}, ${esc(l.actor_name || l.actor)} (${esc(l.actor)}). Lý do: ${esc(l.note)}. Kết quả: ${esc(RESULT[l.result]?.[1].split(".")[0] || l.result)}`
-      : "Chưa có lần mở nào qua app."}</p>`;
+      : "Chưa có lần mở nào qua app."}</p>`}`;
 }
 
 /** Trạng thái nút + dòng giải thích vì sao nút đang tắt. can_open / can_close chỉ là quyền. */

@@ -92,3 +92,4 @@
 - 2026-12-26 04:03 UTC: T-01 done; Opus sửa: cờ không đọc được → không gửi lệnh, status không đòi Response.code, mã lỗi mà cửa đã mở → unknown. Giao T-02.
 - 26/12: run_all sau T-05: 40 bộ, 0 lỗi. Gate 2 vòng 2 xong, còn T-06.
 - 26/12: T-06 xong; doors 111 (SQLite + PostgreSQL), users, contract, ui_smoke đạt; chạy lại 7 bộ liên quan. Đóng plan v2.13.0.
+- 26/12: chỉnh khoảng trống tab cửa (một cửa rộng cả hàng, form cấu hình đều khoảng cách). Bỏ qua Gate: chỉ đổi giao diện.
