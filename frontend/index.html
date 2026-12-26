@@ -428,30 +428,6 @@ Ví dụ:
               </table>
             </div>
           </div>
-
-          <details class="card" id="dr-config" hidden>
-            <summary><h2 class="door-cfg__title">Cấu hình cửa (quản trị viên)</h2></summary>
-            <form id="dr-form" autocomplete="off">
-              <label class="check"><input type="checkbox" id="dr-enabled" /><span>Cho phép mở cửa từ app (tắt thì app không nhận lệnh mở, vẫn đóng được cửa đang mở)</span></label>
-              <label class="field"><span>Địa chỉ BioStar 2</span><input id="dr-url" placeholder="https://biostar.example.local" /></label>
-              <div class="row row--2">
-                <label class="field"><span>Tài khoản</span><input id="dr-user" autocomplete="off" /></label>
-                <label class="field"><span>Mật khẩu</span><input id="dr-pass" type="password" autocomplete="new-password" /></label>
-              </div>
-              <label class="check"><input type="checkbox" id="dr-tls" checked /><span>Kiểm tra chứng chỉ TLS của máy chủ</span></label>
-              <p id="dr-tls-warn" class="alert alert--warn" hidden>Không kiểm tra chứng chỉ: kết nối có thể bị giả mạo và lộ mật khẩu BioStar.</p>
-              <fieldset class="field">
-                <legend>Danh sách cửa</legend>
-                <div id="dr-doors"></div>
-                <div class="row"><button type="button" class="btn" id="dr-add">Thêm cửa</button></div>
-              </fieldset>
-              <p id="dr-cfg-msg" role="status"></p>
-              <div class="actions">
-                <button type="button" class="btn" id="dr-test">Kiểm tra kết nối</button>
-                <button type="submit" class="btn btn--primary" id="dr-save">Lưu cấu hình</button>
-              </div>
-            </form>
-          </details>
         </section>
 
         <!-- -------------------------------------------------- TAB: CHANGES -->
@@ -892,6 +868,10 @@ Ví dụ:
                 <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
                 <span><strong>Kênh thông báo</strong><small>Webhook Teams, Discord</small></span>
               </button>
+              <button type="button" class="st-nav__item" data-st="doors">
+                <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 4h3a2 2 0 0 1 2 2v14"/><path d="M2 20h3"/><path d="M13 20h9"/><path d="M10 12v.01"/><path d="M13 4.6v16.2a1 1 0 0 1-1.2 1L5 20V5.6a2 2 0 0 1 1.5-2l4-1A2 2 0 0 1 13 4.6Z"/></svg>
+                <span><strong>Cửa server room</strong><small>Máy chủ BioStar 2, danh sách cửa</small></span>
+              </button>
               <button type="button" class="st-nav__item" data-st="general">
                 <svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 6-6c0-4.9-4.5-8.6-10-8.6z"/></svg>
                 <span><strong>Giao diện</strong><small>Logo hiển thị</small></span>
@@ -1274,6 +1254,32 @@ Ví dụ:
             </form>
               </div>
 
+              <div class="st-group" data-st-group="doors" hidden>
+                <div class="card">
+                  <div class="card-head"><div><h2>Cửa server room (BioStar 2)</h2>
+                    <p class="muted tiny">Kết nối máy chủ BioStar 2 và khai báo cửa. Cấp quyền mở cửa cho từng người ở tab Người dùng.</p></div></div>
+                  <form id="dr-form" autocomplete="off">
+                    <label class="check"><input type="checkbox" id="dr-enabled" /><span>Cho phép mở cửa từ app (tắt thì app không nhận lệnh mở, vẫn đóng được cửa đang mở)</span></label>
+                    <label class="field"><span>Địa chỉ BioStar 2</span><input id="dr-url" placeholder="https://biostar.example.local" /></label>
+                    <div class="row row--2">
+                      <label class="field"><span>Tài khoản</span><input id="dr-user" autocomplete="off" /></label>
+                      <label class="field"><span>Mật khẩu</span><input id="dr-pass" type="password" autocomplete="new-password" /></label>
+                    </div>
+                    <label class="check"><input type="checkbox" id="dr-tls" checked /><span>Kiểm tra chứng chỉ TLS của máy chủ</span></label>
+                    <p id="dr-tls-warn" class="alert alert--warn" hidden>Không kiểm tra chứng chỉ: kết nối có thể bị giả mạo và lộ mật khẩu BioStar.</p>
+                    <fieldset class="field">
+                      <legend>Danh sách cửa</legend>
+                      <div id="dr-doors"></div>
+                      <div class="row"><button type="button" class="btn" id="dr-add">Thêm cửa</button></div>
+                    </fieldset>
+                    <p id="dr-cfg-msg" role="status"></p>
+                    <div class="actions">
+                      <button type="button" class="btn" id="dr-test">Kiểm tra kết nối</button>
+                      <button type="submit" class="btn btn--primary" id="dr-save">Lưu cấu hình</button>
+                    </div>
+                  </form>
+                </div>
+              </div>
               <div class="st-group" data-st-group="general" hidden>
           <div class="card logo-card">
             <div class="card-head">

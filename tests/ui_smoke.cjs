@@ -283,8 +283,8 @@ const confirmOk = async (page) => {
 
     // Cài đặt (admin): ngưỡng sắp hết hạn
     await tab(page, "settings");
-    chk("Cài đặt: có 6 nhóm (Tự động chặn, VPN & rà soát, Email & thông báo, License, Kênh thông báo, Giao diện)",
-      (await page.$$eval("#st-nav [data-st]", (xs) => xs.map((x) => x.dataset.st))).join(",") === "autoblock,vpn,mail,license,chat,general");
+    chk("Cài đặt: có 7 nhóm (Tự động chặn, VPN & rà soát, Email & thông báo, License, Kênh thông báo, Cửa server room, Giao diện)",
+      (await page.$$eval("#st-nav [data-st]", (xs) => xs.map((x) => x.dataset.st))).join(",") === "autoblock,vpn,mail,license,chat,doors,general");
     await page.click('#st-nav [data-st="vpn"]');
     chk("Cài đặt: chọn nhóm → chỉ hiện nhóm đó", await visible(page, "#vs-form") && !(await visible(page, "#ab-form"))
       && !(await visible(page, "#smtp-form")));
@@ -1013,7 +1013,10 @@ const confirmOk = async (page) => {
       await p5.waitForSelector("#dr-list .empty");
       chk("cửa: admin chưa có quyền không có nút mở bấm được",
         (await p5.$$('#dr-list [data-act="unlock"]:not([disabled])')).length === 0);
-      await p5.click("#dr-config > summary");
+      chk("cửa: trang cửa không còn form cấu hình", (await p5.$$("#panel-doors #dr-form")).length === 0);
+      await tab(p5, "settings");
+      await p5.click('#st-nav [data-st="doors"]');
+      await p5.waitForFunction(() => /Chưa có mật khẩu/.test(document.querySelector("#dr-pass").placeholder));
       await p5.fill("#dr-url", "http://127.0.0.1:4470/_biostar");
       await p5.fill("#dr-user", "srb-door");
       await p5.fill("#dr-pass", "door-pass");
@@ -1026,6 +1029,7 @@ const confirmOk = async (page) => {
       await p5.waitForSelector("#dr-cfg-msg.alert--ok");
       await p5.click("#dr-test");
       await p5.waitForFunction(() => /ID cửa thấy được: 11/.test(document.querySelector("#dr-cfg-msg").textContent));
+      await tab(p5, "doors");
       await p5.waitForSelector("#dr-list [data-door] .door__chips");
       chk("cửa: chưa cấp quyền → nút Mở cửa tắt kèm lý do", await p5.isDisabled('[data-act="unlock"]')
         && /chưa được cấp quyền/.test(await p5.textContent('[data-f="hint"]')));
@@ -1058,11 +1062,12 @@ const confirmOk = async (page) => {
         const { ctx: c6, page: p6, errors: e6 } = await newPage(browser, { tok: admin, viewport: { width: 390, height: 844 } });
         await p6.goto(B + "/#doors");
         await p6.waitForSelector("#dr-list .door__held");
-        await p6.click("#dr-config > summary");
-        const overflow = await p6.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-        chk("cửa 390px: đang mở + cấu hình mở không cuộn ngang", overflow <= 1, `lố ${overflow}px`);
-        await p6.click("#dr-config > summary");
         if (process.env.DOOR_SHOT_M) await p6.screenshot({ path: process.env.DOOR_SHOT_M, fullPage: true });
+        await tab(p6, "settings");
+        await p6.click('#st-nav [data-st="doors"]');
+        await p6.waitForSelector("#dr-doors .door-row");
+        const overflow = await p6.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        chk("Cài đặt › Cửa server room 390px không cuộn ngang", overflow <= 1, `lố ${overflow}px`);
         chk("không lỗi JS (cửa, điện thoại)", e6.length === 0, e6.join(" | "));
         await c6.close();
       }

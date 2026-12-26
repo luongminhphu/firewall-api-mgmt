@@ -1,4 +1,4 @@
-/* Trang Cửa server room: trạng thái cửa, Mở / Đóng cửa (BioStar 2), nhật ký, cấu hình (quản trị viên).
+/* Trang Cửa server room: trạng thái cửa, Mở / Đóng cửa (BioStar 2), nhật ký; form cấu hình nằm ở Cài đặt › Cửa server room.
    Thẻ cửa chỉ dựng một lần rồi cập nhật từng phần: làm mới định kỳ không làm mất chữ đang gõ, focus hay kết quả. */
 import { api, API } from "../api.js";
 import { confirmAction } from "../components/modal.js";
@@ -89,7 +89,7 @@ function syncButtons(el) {
 
 function render() {
   const warns = [];
-  if (!data.configured) warns.push("Chưa cấu hình kết nối BioStar hoặc chưa khai báo cửa (quản trị viên cấu hình ở cuối trang).");
+  if (!data.configured) warns.push("Chưa cấu hình kết nối BioStar hoặc chưa khai báo cửa (quản trị viên cấu hình ở Cài đặt › Cửa server room).");
   else if (!data.enabled) warns.push("Chức năng mở cửa đang tắt. Vẫn đóng được cửa đang mở.");
   if (data.error) warns.push(`BioStar: ${data.error}`);
   if (data.enabled && can("admin") && state.config?.shared_password_login) {
@@ -210,7 +210,7 @@ async function loadEvents() {
   }
 }
 
-// ------------------------------------------------------------ cấu hình (quản trị viên)
+// ------------------------------------------------------------ cấu hình (Cài đặt › Cửa server room)
 function doorRow(d = {}) {
   const el = document.createElement("div");
   el.className = "row door-row";
@@ -240,7 +240,14 @@ function fillConfig(c) {
   $("#dr-doors").replaceChildren(...c.doors.map(doorRow));
 }
 
-async function loadConfig() {
+let cfgOwner = "";
+export async function loadDoorConfig() {
+  if (cfgOwner !== state.user) { // người khác đăng nhập trên cùng trang: bỏ thay đổi chưa lưu của người trước
+    cfgOwner = state.user;
+    dirty = false;
+    cfgMsg("", "");
+  }
+  if (dirty) return;
   try {
     const c = await api("/api/settings/doors");
     if (!dirty) fillConfig(c);
@@ -254,19 +261,14 @@ const visibleNow = () => !document.hidden && state.token && $("#panel-doors").cl
   && !$("#app").classList.contains("hidden");
 
 export function loadDoors() {
-  if (owner !== state.user) { // người khác đăng nhập trên cùng trang: không để lại lý do / kết quả / cấu hình
+  if (owner !== state.user) { // người khác đăng nhập trên cùng trang: không để lại lý do / kết quả
     owner = state.user;
     data = null;
-    dirty = false;
     $("#dr-list").innerHTML = `<div class="skeleton"></div>`;
     $("#dr-alerts").innerHTML = "";
-    $("#dr-config").open = false;
-    cfgMsg("", "");
   }
-  $("#dr-config").hidden = !can("admin");
   refresh();
   loadEvents();
-  if (can("admin") && !dirty) loadConfig();
   window.clearInterval(timer);
   timer = window.setInterval(() => { if (visibleNow()) refresh(); }, REFRESH_MS);
 }
@@ -330,8 +332,6 @@ $("#dr-form").addEventListener("submit", async (e) => {
   try {
     fillConfig(await api("/api/settings/doors", { method: "PUT", body }));
     cfgMsg("ok", "Đã lưu cấu hình cửa");
-    refresh();
-    loadEvents();
   } catch (ex) {
     cfgMsg("error", ex.message);
   }

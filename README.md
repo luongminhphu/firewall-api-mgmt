@@ -669,7 +669,7 @@ Ghi mọi thao tác: ai, lúc nào, IP nào, firewall nào, kết quả. Có b�
 
 ### 6.10 Cài đặt (quản trị viên)
 
-Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên điện thoại là thanh cuộn ngang). App nhớ nhóm vừa xem.
+Các nhóm theo công việc vận hành, chọn ở menu con bên trái (trên điện thoại là thanh cuộn ngang). App nhớ nhóm vừa xem.
 
 | Nhóm | Nội dung |
 |---|---|
@@ -677,6 +677,7 @@ Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên
 | **VPN & rà soát** | Firewall có VPN (chỉ đồng bộ các firewall này), ngưỡng "sắp hết hạn", Rule Group được đọc · rà soát định kỳ (tự mở hằng quý, hạn hoàn thành, nhắc trước hạn) |
 | **Email & thông báo** | Máy chủ SMTP (STARTTLS / SSL / không mã hóa, kiểm tra TLS, mật khẩu mã hóa, **Kiểm tra kết nối** từng bước — kết nối, mã hoá, đăng nhập — với giá trị đang nhập mà không lưu, không gửi thư; đổi máy chủ / cổng / tài khoản thì nhập lại mật khẩu; **Gửi thử**) · thông báo hạn VPN (email Infra, mốc nhắc, báo hằng tuần) · **cảnh báo cho Infra** (firewall mất kết nối, sửa group ngoài giờ — xem dưới) · đại diện team · hàng đợi email (**Chạy ngay**; thư lỗi tự thử lại, lùi dần tới 6 giờ, tối đa 8 lần) |
 | **License** | Credential Sophos Central / WatchGuard Cloud (mã hoá AES-256-GCM, không bao giờ trả về client), mốc nhắc, người nhận, kênh nhắc, **Đồng bộ ngay**. Tạo credential: xem dưới |
+| **Cửa server room** | Máy chủ BioStar 2, tài khoản, danh sách cửa, công tắc cho phép mở cửa: xem [6.12](#612-cửa-server-room) |
 | **Giao diện** | Logo hiển thị (PNG / JPG / WebP / SVG, ≤ `LOGO_MAX_KB`) — trên thanh trên cùng, màn hình đăng nhập, header báo cáo |
 
 **Cảnh báo cho Infra** (gửi tới email Infra, độc lập với công tắc nhắc hạn VPN):
@@ -712,7 +713,7 @@ Chỉ người có ô **Được mở / đóng cửa server room** (tab *Ngườ
 - **Nhắc đóng**: cứ 6 giờ kể từ lúc mở, app kiểm tra và gửi email cho nhóm Infra và người mở nếu cửa vẫn mở hoặc không đọc được trạng thái. Cần bật email ở *Cài đặt › Email & thông báo*. Cửa đã khoá ngoài app thì app tự ghi nhận và thôi nhắc.
 - **Ghi nhận đã đóng tại chỗ** (quản trị viên): dùng khi BioStar không trả lời mà đã có người kiểm tra cửa. Thao tác này chỉ ghi nhật ký, không gửi lệnh tới cửa.
 
-**Cấu hình** (quản trị viên, cuối trang): địa chỉ `https://`, tài khoản, mật khẩu BioStar (mã hoá AES-256-GCM, không trả về client), danh sách cửa (địa điểm, tên, ID cửa trên BioStar) và công tắc cho phép mở cửa. Mặc định tắt.
+**Cấu hình** (quản trị viên, *Cài đặt › Cửa server room*): địa chỉ `https://`, tài khoản, mật khẩu BioStar (mã hoá AES-256-GCM, không trả về client), danh sách cửa (địa điểm, tên, ID cửa trên BioStar) và công tắc cho phép mở cửa. Mặc định tắt.
 
 **Trước khi bật với cửa thật**:
 

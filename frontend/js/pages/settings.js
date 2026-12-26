@@ -1,5 +1,5 @@
-/* Tab Cài đặt (quản trị viên) — 4 nhóm theo công việc vận hành (menu con trái, nhớ nhóm vừa xem):
-   - Tự động chặn (Teams) · VPN & rà soát · Email & thông báo · Giao diện (logo).
+/* Tab Cài đặt (quản trị viên) — các nhóm theo công việc vận hành (menu con trái, nhớ nhóm vừa xem):
+   - Tự động chặn (Teams) · VPN & rà soát · Email & thông báo · License · Kênh thông báo · Cửa server room (doors.js) · Giao diện (logo).
    Chi tiết:
    - Tự động chặn từ Teams (autoblock-settings.js): Graph, tài khoản SOC, whitelist, khung giờ, ngưỡng, chu kỳ đọc.
    - VPN: ngưỡng "sắp hết hạn", Rule Group được đọc (trong whitelist), firewall có VPN cần đồng bộ.
@@ -8,6 +8,7 @@
    - Group VPN: đại diện + user VPN thuộc group (nhập tay), hàng đợi email + Chạy ngay. */
 import { api, errorBox } from "../api.js";
 import { loadAutoblockSettings } from "./autoblock-settings.js";
+import { loadDoorConfig } from "./doors.js";
 import { syncStateHtml, syncToast } from "./licenses.js";
 import { confirmAction } from "../components/modal.js";
 import { setBusy } from "../components/progress.js";
@@ -22,7 +23,7 @@ const say = (el, text, kind) => {
 };
 
 export async function loadSettings() {
-  await Promise.all([loadAutoblockSettings(), loadVpnSettings(), loadReviewSettings(), loadNotify(), loadOutbox(), loadChat().then(loadLicenseSettings)]);
+  await Promise.all([loadAutoblockSettings(), loadVpnSettings(), loadReviewSettings(), loadNotify(), loadOutbox(), loadDoorConfig(), loadChat().then(loadLicenseSettings)]);
 }
 
 // ------------------------------------------------------------------ rà soát định kỳ

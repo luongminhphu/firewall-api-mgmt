@@ -1122,11 +1122,9 @@ button.block-sum { border: 0; background: none; padding: 0; font-family: inherit
 .door__chips + *, .door [data-f="status"] > * + * { margin-top: var(--s2); }
 .door__held { border-width: 2px; }
 .door-log__note { min-width: 200px; overflow-wrap: anywhere; }
-.door-cfg__title { display: inline; }
-#dr-config > summary { cursor: pointer; }
 .door-row > .field { flex: 1 1 160px; }
 /* vùng role="status" rỗng: rời khỏi lưới để không để lại khoảng trống, vẫn còn cho trình đọc màn hình */
-#panel-doors [role="status"]:empty { position: absolute; }
+#panel-doors [role="status"]:empty, #dr-cfg-msg:empty { position: absolute; }
 #dr-alerts > .alert:first-child { margin-top: 0; }
-#dr-form { display: grid; gap: var(--s4); margin-top: var(--s4); }
+#dr-form { display: grid; gap: var(--s4); }
 #dr-form > *, #dr-form .field, .door-row:first-child { margin: 0; }
