@@ -20,6 +20,7 @@ Tổng quan, triển khai, phân quyền: `README.md`. Thiết kế, quyết đ�
 | Tự động chặn từ Teams | `backend/app/modules/autoblock/` (`graph.py`, `parser.py`, `service.py`, `reply.py`, `settings.py`) |
 | VPN (chỉ đọc) & rà soát | `backend/app/modules/vpn/`, `backend/app/modules/review/` |
 | Báo cáo, email | `backend/app/modules/reports/`, `backend/app/modules/notify/` (outbox, SMTP) |
+| Cửa server room (BioStar 2) | `backend/app/integrations/biostar/` (`policy.py` điểm chặn duy nhất, `client.py`), `backend/app/modules/doors/` |
 | Nền tảng | `backend/app/core/` (`db.py`, `models.py`, `jobs.py` advisory lock, `hashchain.py`, `audit.py`, `security.py`, `logging.py`), `backend/app/auth/` |
 | Giả lập + công cụ | `mock/` (Sophos, Graph, SMTP), `tools/sophos_sample.py` (lấy mẫu cấu hình thật, chỉ đọc, đã che) |
 
@@ -49,6 +50,9 @@ Chạy cục bộ với mock: README mục 9.
 9. **Quyền kiểm tra ở mỗi request** (vai trò Rà soát / Readonly / Write / Quản trị viên); ẩn ở giao diện không thay cho kiểm tra ở API.
 10. **Test không gọi hệ thống thật**: dùng `mock/`. Hành vi mới phải có test.
 11. **Ngôn ngữ**: giao diện, báo cáo, tài liệu tiếng Việt có dấu; tên biến và code tiếng Anh. Báo cáo PDF / Excel theo HSC Design System.
+12. **Cửa server room**: mọi lệnh đi qua `integrations/biostar/policy.py`, chỉ cửa đã khai báo, không gửi lại lệnh. Ghi dòng `request` vào chuỗi băm
+    trước khi gửi; bắt buộc lý do; chỉ người đích danh có `can_door` (mật khẩu chung bị từ chối). Không có tự động mở / đóng. Test chỉ dùng mock.
+    Không ghi tên địa điểm, tên cửa, địa chỉ máy chủ thật vào repo.
 
 ## Vòng Cowork (Opus · Sonnet · Fable)
 

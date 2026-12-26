@@ -29,6 +29,8 @@ from .modules.audit.router import router as audit_router
 from .modules.autoblock import service as autoblock_service
 from .modules.autoblock.router import router as autoblock_router
 from .modules.branding.router import router as branding_router
+from .modules.doors import service as door_service
+from .modules.doors.router import router as doors_router
 from .modules.firewalls.router import router as firewalls_router
 from .modules.groupsync.router import router as groupsync_router
 from .modules.ipblock import group_cache as gc
@@ -79,6 +81,8 @@ def _startup() -> None:
         jobs.every("license-sync", settings.LICENSE_SYNC_HOURS * 3600, lambda: license_service.sync_all("job"))
     # Rà soát quyền VPN: tự mở đợt đầu quý, nhắc / báo quá hạn (một pod/vòng); kiểm tra mỗi giờ
     jobs.every("review", 3600, review_service.tick)
+    # Cửa đang mở: nhắc Infra mỗi 6 giờ tới khi đóng; không có cửa mở thì không gọi BioStar
+    jobs.every("door-remind", 300, door_service.remind)
     # Dọn công việc nền cũ hơn JOB_RETENTION_DAYS (result_json chứa từng IP) — trước đây chỉ chạy lúc khởi động
     jobs.every("jobs-purge", 6 * 3600, _purge_jobs)
     # Tự động chặn từ Teams: kiểm tra mỗi 30 giây, chỉ đọc Graph khi đủ chu kỳ quản trị viên chọn (mặc định 5 phút)
@@ -111,7 +115,7 @@ app_logging.install(app)
 
 for _router in (auth_router, firewalls_router, users_router, ipblock_router, changes_router, audit_router,
                 branding_router, vpn_router, notify_router, review_router, autoblock_router,
-                reports_router, license_router, groupsync_router):
+                reports_router, license_router, groupsync_router, doors_router):
     app.include_router(_router)
 
 

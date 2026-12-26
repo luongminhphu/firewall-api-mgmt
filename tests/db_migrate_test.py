@@ -14,7 +14,7 @@ import sqlalchemy as sa
 
 from app.core import hashchain
 from app.core.db import SessionLocal, engine, init_db
-from app.core.models import AutoBlockEvidence, AutoBlockMessage
+from app.core.models import AppUser, AutoBlockEvidence, AutoBlockMessage
 
 fails = 0
 
@@ -79,6 +79,18 @@ with SessionLocal() as db:
     ev.trusted_by = "Giả mạo"
     db.commit()
     chk("sửa cách tin cậy của bằng chứng mới → phát hiện", not hashchain.verify(db, AutoBlockEvidence)["ok"])
+
+# DB trước 2.13.0: app_users chưa có can_door → thêm cột, người dùng cũ KHÔNG có quyền mở cửa
+with engine.begin() as cn:
+    cn.execute(sa.text("DELETE FROM app_users"))
+    cn.execute(sa.text("ALTER TABLE app_users DROP COLUMN can_door"))
+    cn.execute(sa.text("INSERT INTO app_users (username, display_name, auth_type, password_hash, permission, is_admin, "
+                       "enabled, note, created_by) VALUES ('cu', '', 'local', '', 'write', :a, :e, '', '')"),
+               {"a": True, "e": True})
+init_db()
+with SessionLocal() as db:
+    u = db.scalars(sa.select(AppUser).where(AppUser.username == "cu")).one()
+    chk("thêm cột app_users.can_door; user cũ (kể cả admin) là False", u.can_door is False, u.can_door)
 
 print(f"\nTỔNG: {'OK' if not fails else f'{fails} lỗi'}")
 print(f"FAILS: {fails}")

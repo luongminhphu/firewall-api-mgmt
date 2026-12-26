@@ -73,6 +73,12 @@ Phiên bản: **v2.2.0** · Thiết kế chi tiết: [`docs/architecture.md`](do
 | **License firewall** | Tab *License*: license / subscription Sophos (Sophos Central) và WatchGuard (WatchGuard Cloud) kèm ngày hết hạn, số ngày còn lại · đồng bộ 12 giờ / lần, chỉ đọc · nhập tay cho thiết bị không có cloud · nhắc gia hạn (60/30/14/7/1 ngày, sau hạn nhắc hằng tuần tối đa 8 tuần) qua Email, Teams, Discord · gom theo serial (mỗi thiết bị một nhóm, bung ra xem từng gói) · quản trị viên bật / tắt nhắc cho từng thiết bị |
 | **Rà soát ISO 27001** | Đợt rà soát hằng quý · đại diện team quyết định *Còn cần / Thu hồi / Cần điều chỉnh* · CSV bằng chứng cho auditor |
 
+### Phòng máy chủ
+
+| Tính năng | Mô tả |
+|---|---|
+| **Cửa server room** | Mở / đóng cửa phòng máy chủ từ xa qua **Suprema BioStar 2** để hỗ trợ đối tác ra vào · bắt buộc nhập lý do mới bấm được *Mở cửa* · quyền riêng cho từng người · chỉ mở / đóng chủ động, không tự khoá lại · nhắc đóng qua email **mỗi 6 giờ** nếu cửa vẫn mở · nhật ký chuỗi băm ai mở, ai đóng, lúc nào, lý do, kết quả; xuất CSV để đối soát |
+
 ### Nền tảng
 
 | Tính năng | Mô tả |
@@ -187,6 +193,7 @@ thành viên group chat (kèm tenant, email) khi ủy quyền. Không có quyề
 | Ra | host webhook Workflows (`*.logic.azure.com` / `*.api.powerplatform.com`) | 443 | trả lời vào group chat, nhắc license |
 | Ra | `id.sophos.com`, `api.central.sophos.com` | 443 | đọc license Sophos (chỉ đọc) |
 | Ra | `api.<region>.cloud.watchguard.com` | 443 | đọc license WatchGuard (chỉ đọc) |
+| Ra | máy chủ BioStar 2 nội bộ | theo máy chủ (thường 443) | mở / đóng cửa, đọc trạng thái cửa |
 | Ra | `discord.com` | 443 | nhắc license qua Discord |
 | Vào | người dùng → app | 8080 (Ingress / NodePort 30988 / App Proxy) | giao diện, API |
 
@@ -323,7 +330,7 @@ kubectl kustomize deploy/k8s/overlays/rancher/ | less        # xem trước
 kubectl apply -k deploy/k8s/overlays/rancher/
 kubectl -n sophos-blocker rollout status statefulset/soc-rapid-block-db
 kubectl -n sophos-blocker rollout status deployment/soc-rapid-block-app
-curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.12.2"}
+curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.13.1"}
 ```
 
 Có thể làm bằng giao diện: Rancher ▸ **Import YAML**, dán kết quả `kubectl kustomize …`, chọn namespace `sophos-blocker`.
@@ -662,7 +669,7 @@ Ghi mọi thao tác: ai, lúc nào, IP nào, firewall nào, kết quả. Có b�
 
 ### 6.10 Cài đặt (quản trị viên)
 
-Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên điện thoại là thanh cuộn ngang). App nhớ nhóm vừa xem.
+Các nhóm theo công việc vận hành, chọn ở menu con bên trái (trên điện thoại là thanh cuộn ngang). App nhớ nhóm vừa xem.
 
 | Nhóm | Nội dung |
 |---|---|
@@ -670,6 +677,7 @@ Bốn nhóm theo công việc vận hành, chọn ở menu con bên trái (trên
 | **VPN & rà soát** | Firewall có VPN (chỉ đồng bộ các firewall này), ngưỡng "sắp hết hạn", Rule Group được đọc · rà soát định kỳ (tự mở hằng quý, hạn hoàn thành, nhắc trước hạn) |
 | **Email & thông báo** | Máy chủ SMTP (STARTTLS / SSL / không mã hóa, kiểm tra TLS, mật khẩu mã hóa, **Kiểm tra kết nối** từng bước — kết nối, mã hoá, đăng nhập — với giá trị đang nhập mà không lưu, không gửi thư; đổi máy chủ / cổng / tài khoản thì nhập lại mật khẩu; **Gửi thử**) · thông báo hạn VPN (email Infra, mốc nhắc, báo hằng tuần) · **cảnh báo cho Infra** (firewall mất kết nối, sửa group ngoài giờ — xem dưới) · đại diện team · hàng đợi email (**Chạy ngay**; thư lỗi tự thử lại, lùi dần tới 6 giờ, tối đa 8 lần) |
 | **License** | Credential Sophos Central / WatchGuard Cloud (mã hoá AES-256-GCM, không bao giờ trả về client), mốc nhắc, người nhận, kênh nhắc, **Đồng bộ ngay**. Tạo credential: xem dưới |
+| **Cửa server room** | Máy chủ BioStar 2, tài khoản, danh sách cửa, công tắc cho phép mở cửa: xem [6.12](#612-cửa-server-room) |
 | **Giao diện** | Logo hiển thị (PNG / JPG / WebP / SVG, ≤ `LOGO_MAX_KB`) — trên thanh trên cùng, màn hình đăng nhập, header báo cáo |
 
 **Cảnh báo cho Infra** (gửi tới email Infra, độc lập với công tắc nhắc hạn VPN):
@@ -694,6 +702,29 @@ Thêm / sửa / khóa / xóa người dùng; quyền Readonly / Write / Quản t
 Thay đổi có hiệu lực ngay ở request kế tiếp. Logo nay ở *Cài đặt › Giao diện*.
 
 ---
+
+### 6.12 Cửa server room
+
+Chỉ người có ô **Được mở / đóng cửa server room** (tab *Người dùng*) mới mở được cửa, kể cả quản trị viên cũng phải được cấp. Quản trị viên luôn đóng được cửa và xem được nhật ký. Đăng nhập bằng mật khẩu chung không dùng được chức năng này và không cấp được quyền này.
+
+- **Mở cửa**: nhập lý do ra vào (từ 5 ký tự; nên ghi tên người vào, công ty, việc cần làm, số ticket) rồi bấm *Mở cửa*. Chốt mở cho tới khi có người bấm *Đóng cửa*.
+- **Đóng cửa**: nhờ người tại chỗ khép cánh cửa rồi bấm *Đóng cửa*. App chỉ khoá chốt, không tự khép được cánh cửa.
+- **Kết quả**: chỉ *Đã xác nhận* là BioStar báo cửa đã đổi trạng thái. *Đã gửi, chưa xác nhận* và *Chưa rõ kết quả* nghĩa là phải kiểm tra cửa. App không bao giờ tự gửi lại lệnh.
+- **Nhắc đóng**: cứ 6 giờ kể từ lúc mở, app kiểm tra và gửi email cho nhóm Infra và người mở nếu cửa vẫn mở hoặc không đọc được trạng thái. Cần bật email ở *Cài đặt › Email & thông báo*. Cửa đã khoá ngoài app thì app tự ghi nhận và thôi nhắc.
+- **Ghi nhận đã đóng tại chỗ** (quản trị viên): dùng khi BioStar không trả lời mà đã có người kiểm tra cửa. Thao tác này chỉ ghi nhật ký, không gửi lệnh tới cửa.
+
+**Cấu hình** (quản trị viên, *Cài đặt › Cửa server room*): địa chỉ `https://`, tài khoản, mật khẩu BioStar (mã hoá AES-256-GCM, không trả về client), danh sách cửa (địa điểm, tên, ID cửa trên BioStar) và công tắc cho phép mở cửa. Mặc định tắt.
+
+**Trước khi bật với cửa thật**:
+
+1. Tạo tài khoản BioStar riêng cho app, chỉ có quyền xem và điều khiển đúng các cửa cần dùng. Không dùng tài khoản quản trị.
+2. Nhật ký BioStar sẽ ghi tài khoản dịch vụ này; người bấm thật nằm ở nhật ký của app.
+3. Thử *Mở cửa*, *Đóng cửa* từng cửa khi **có người đứng tại chỗ**. Cú pháp lệnh mở / đóng mới kiểm chứng trên bản giả lập, chưa chạy trên BioStar thật.
+4. Kiểm tra trên máy chủ thật: trạng thái cửa có trường `status` dạng số; đăng nhập hai phiên cùng tài khoản có đá phiên cũ không; sai mật khẩu nhiều lần có khoá tài khoản không.
+5. Lối thoát hiểm và mở cửa khi cháy phải do phần cứng tại chỗ bảo đảm, không phụ thuộc app.
+6. Nên bật MFA cho người có quyền mở cửa.
+7. Đặt `SHARED_PASSWORD_LOGIN=false`. Nếu còn bật, ai biết mật khẩu chung có thể tạo một quản trị viên rồi tự cấp quyền mở cửa (các bước này có ghi nhật ký và gửi email, nhưng tên người làm không đáng tin).
+8. Người cấu hình cửa và cấp quyền mở cửa phải có tên trong tab *Người dùng*; quản trị viên chỉ có vai trò từ Entra (App Role) mà chưa có trong danh sách sẽ bị từ chối.
 
 ## 7. Phân quyền & cơ chế an toàn
 
@@ -798,6 +829,8 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
 | `write_timeout_test.py` | Firewall chậm (mock trễ lệnh ghi): tạo IP Host / ghi group timeout nhưng firewall vẫn ghi xong → app đọc lại và báo thành công, lịch sử ghi đúng người chặn (không thành "Thay đổi ngoài app"); firewall không ghi hoặc quá trần chờ → báo "Chưa xác nhận"; object có sẵn vừa thêm vào group tính là mới; lệnh đọc không dùng timeout ghi |
 | `group_sync_test.py` | Đồng bộ group giữa 3 mock: xem trước đúng hợp / thiếu / bỏ qua, áp dụng chỉ thêm, không thêm lại IP đã bỏ chặn (qua app, trên WebAdmin, ở firewall khác), whitelist đổi sau xem trước, xem trước quá hạn / bị bỏ chặn chen giữa → 409, group ngoài danh sách → 403 + audit, nhãn `[SRB-SYNC]` (thiếu nhãn → `not_tagged`, gỡ nhãn sau xem trước → không ghi, đọc lại trước khi ghi), thông báo Infra, Network / Range (lọc mạng đặc biệt, so khớp theo dải, loại Chặn / Cho phép, fail-closed khi tra lỗi), phân quyền, báo cáo không tính là lượt chặn mới, chuỗi băm |
+| `biostar_client_test.py` | Lệnh cửa BioStar 2 qua mock: chỉ 5 thao tác và cửa đã khai báo, đọc trạng thái trước và sau lệnh, thiết bị mất kết nối / báo động không gửi lệnh, lỗi trong thân HTTP 200, timeout → *Chưa rõ kết quả*, không gửi lại, không lộ mật khẩu |
+| `doors_test.py` | Cửa server room: quyền riêng, mật khẩu chung bị chặn, lý do bắt buộc, nhật ký ghi trước khi gửi lệnh, chuỗi băm, công tắc, đổi cấu hình khi cửa đang mở, nhắc mỗi 6 giờ không trùng, ghi nhận đóng tại chỗ, CSV |
 | `ui_smoke_test.py` | Playwright trên mọi tab: desktop, điện thoại 390px, tooltip, phân quyền giao diện · Tổng quan: mức nghiêm trọng, thẻ lỗi riêng lẻ, Back, không gọi chồng, Readonly không gọi outbox · link có tham số: áp bộ lọc, 1 request, giá trị xấu, XSS, Chặn nhanh không nhận tham số, giữ link qua SSO |
 
 Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che dữ liệu):
@@ -809,7 +842,8 @@ Lấy mẫu cấu hình VPN thật để phát triển (chỉ đọc, đã che d
 
 | Phiên bản | Nội dung chính |
 |---|---|
-| **2.12.2** (26/12/2026) | **Đổi tên app thành Security Operations** (giao diện, email, tin Teams / Discord, báo cáo PDF / Excel). Tên người gửi email đã lưu trong Cài đặt giữ nguyên, quản trị viên tự sửa · rule lọc mail theo tiêu đề `[Firewall Management]` cần đổi sang `[Security Operations]` · tên repo, image, Kubernetes, app Entra không đổi |
+| **2.13.1** (26/12/2026) | **Đổi tên app thành Security Operations** (giao diện, email, tin Teams / Discord, báo cáo PDF / Excel). Tên người gửi email đã lưu trong Cài đặt giữ nguyên, quản trị viên tự sửa · rule lọc mail theo tiêu đề `[Firewall Management]` cần đổi sang `[Security Operations]` · tên repo, image, Kubernetes, app Entra không đổi |
+| **2.13.0** (26/12/2026) | Tab *Cửa server room*: mở / đóng cửa từ xa qua BioStar 2, bắt buộc lý do, quyền riêng từng người, nhật ký chuỗi băm + CSV, nhắc đóng qua email mỗi 6 giờ |
 | **2.12.1** (25/12/2026) | Firewall chậm (XGS 3100) không còn báo sai sau timeout: lệnh ghi có timeout riêng (tăng theo số IP), timeout thì đọc lại firewall có trần để xác nhận, lô sau không gửi khi lô trước timeout · IP dùng lại object có sẵn nhưng vừa vào group tính là *mới* · ghi group timeout mà firewall vẫn ghi thì lịch sử ghi đúng người chặn |
 | **2.12.0** (10/12/2026) | Đồng bộ group bổ sung mang theo Network (≥ /8) và IP Range IPv4, bỏ qua mục chạm IP nội bộ / đặc biệt / safe-list · loại group *Chặn* / *Cho phép* (whitelist chỉ áp dụng cho group Chặn) · so khớp Range / Network cùng dải là một mục · giữ lại object tên tay đã gỡ trên WebAdmin |
 | **2.11.0** (09/12/2026) | Group đồng bộ bổ sung phải có nhãn `[SRB-SYNC]` ở đầu Description trên firewall (quản trị firewall gắn; preview báo `not_tagged`; đọc lại group trước khi ghi) · thông báo Infra (email + Teams / Discord) khi đổi danh sách group và khi áp dụng lên group bổ sung |

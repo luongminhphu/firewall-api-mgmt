@@ -208,6 +208,7 @@ def config(p: dict = Depends(principal)):
         "role": p["role"],
         "auth_method": p["method"],
         "managed_user": p.get("managed", False),
+        "can_door": p["can_door"] and p["role"] != "reviewer",
         "can_change_password": p.get("managed", False) and p.get("auth_type") == "local",
         "users_strict": settings.USERS_STRICT,
         "shared_password_login": settings.SHARED_PASSWORD_LOGIN,

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -227,6 +228,7 @@ class AppUser(Base):
     permission: Mapped[str] = mapped_column(String(16), default="readonly")  # write | readonly
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    can_door: Mapped[bool] = mapped_column(Boolean, default=False)  # quyền mở / đóng cửa server room
     note: Mapped[str] = mapped_column(Text, default="")
     created_by: Mapped[str] = mapped_column(String(120), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
@@ -252,6 +254,7 @@ class AppUser(Base):
             "is_admin": self.is_admin,
             "role": self.role,
             "enabled": self.enabled,
+            "can_door": bool(self.can_door),
             "note": self.note,
             "created_by": self.created_by,
             "created_at": self.created_at.isoformat() if self.created_at else None,
@@ -622,3 +625,37 @@ class AutoBlockEvidence(Base):
                             self.sender_id or "", self.sender_name or "", *who, iso(self.teams_created_at),
                             iso(self.teams_modified_at), self.status or "", self.commands or "", self.text or "",
                             self.sha256 or "", self.prev_hash or ""])
+
+
+class DoorEvent(Base):
+    """Nhật ký cửa server room (chỉ thêm, nối chuỗi băm): `request` ghi trước khi gửi lệnh, `result` sau đó
+    (cùng request_id), `admin` cho đổi quyền / cấu hình."""
+
+    __tablename__ = "door_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ts: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True)
+    request_id: Mapped[str] = mapped_column(String(32), default="", index=True)
+    phase: Mapped[str] = mapped_column(String(8), default="")      # request | result | admin
+    action: Mapped[str] = mapped_column(String(16), default="")    # unlock | release | permission | config
+    door_key: Mapped[str] = mapped_column(String(64), default="", index=True)
+    door_name: Mapped[str] = mapped_column(String(120), default="")
+    site: Mapped[str] = mapped_column(String(120), default="")
+    biostar_id: Mapped[int] = mapped_column(Integer, default=0)
+    actor: Mapped[str] = mapped_column(String(120), default="")
+    actor_name: Mapped[str] = mapped_column(String(120), default="")
+    auth_method: Mapped[str] = mapped_column(String(32), default="")
+    note: Mapped[str] = mapped_column(Text, default="")
+    result: Mapped[str] = mapped_column(String(16), default="")    # confirmed | sent | error | unknown
+    message: Mapped[str] = mapped_column(Text, default="")
+    client_ip: Mapped[str] = mapped_column(String(64), default="")
+    prev_hash: Mapped[str] = mapped_column(String(64), default="")
+    row_hash: Mapped[str] = mapped_column(String(64), default="")
+
+    def hash_payload(self) -> str:
+        ts = self.ts
+        if ts is not None:
+            ts = ts.replace(tzinfo=dt.timezone.utc) if ts.tzinfo is None else ts.astimezone(dt.timezone.utc)
+        return json.dumps([ts.isoformat() if ts else "", self.request_id, self.phase, self.action, self.door_key,
+                           self.door_name, self.site, self.biostar_id, self.actor, self.actor_name, self.auth_method,
+                           self.note, self.result, self.message, self.client_ip, self.prev_hash], ensure_ascii=False)

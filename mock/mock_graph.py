@@ -16,16 +16,22 @@ Chạy: python mock/mock_graph.py --port 4470
 - WatchGuard Cloud giả lập (tiền tố /_wg): POST /_wg/oauth/token (Basic wg-id:wg-pass) ·
   GET /_wg/rest/platform/allocation/v2/{account}/assets/summary/firebox (WatchGuard-API-Key "wg-key"; offset/limit) ·
   POST /_wg/_set {"devices","fail","empty","page_cap","no_total","reset"}
+- BioStar 2 giả lập (tiền tố /_biostar, tài khoản srb-door/door-pass, cửa 11 và 12): POST /_biostar/api/{login,logout,
+  doors/status,doors/unlock,doors/release} · POST /_biostar/_reset · POST /_biostar/_set
+  {"doors":{"11":{"flags","opened","unlocked","stuck"}},"fail":{op:{"http","body_code","message","row_code",
+  "no_code","late_code","sleep","garbage","after"}}} · GET /_biostar/_calls
 - POST /_reset  xóa toàn bộ tin · GET /_calls  số lần gọi messages (kiểm tra chu kỳ đọc)
 """
 from __future__ import annotations
 
 import argparse
+import asyncio
 import datetime as dt
 import uuid
 
 import uvicorn
 from fastapi import FastAPI, Form, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
 CHAT = "19:mockchat@thread.v2"
 app = FastAPI()
@@ -379,6 +385,106 @@ async def wg_set(request: Request):
     if drop:
         WG["devices"] = [x for x in WG["devices"] if x["serialOrLicense"] != drop]
     return {k: v for k, v in WG.items() if k != "devices"} | {"n_devices": len(WG["devices"])}
+
+
+BS_SESSION = "mock-bs-session-7f3a"
+BS: dict = {}
+
+
+def _bs_reset():
+    door = {"flags": 0, "opened": False, "unlocked": False, "stuck": False}
+    BS.update(doors={11: dict(door), 12: dict(door)}, fail={}, calls=[], seen={})
+
+
+_bs_reset()
+
+
+def _bs_reply(code="0", message="Success", status=200, **extra):
+    return JSONResponse({**extra, "Response": {"code": code, "message": message}}, status_code=status)
+
+
+@app.post("/_biostar/api/{path:path}")
+async def biostar_api(path: str, request: Request):
+    op = path.removeprefix("doors/")
+    if op not in ("login", "logout", "status", "unlock", "release"):
+        raise HTTPException(404)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    try:
+        door_id = body["DoorCollection"]["rows"][0]["id"]
+    except (KeyError, IndexError, TypeError):
+        door_id = None
+    BS["calls"].append({"op": op, "door_id": door_id})
+    BS["seen"][op] = BS["seen"].get(op, 0) + 1
+    f = BS["fail"].get(op, {})
+    if BS["seen"][op] <= f.get("after", 0):
+        f = {}
+    if f.get("http"):
+        return _bs_reply("1", f.get("message", "forced"), f["http"])
+    if f.get("body_code"):
+        return _bs_reply(f["body_code"], f.get("message", "forced"))
+    if f.get("late_code"):  # thiết bị đã mở nhưng BioStar báo lỗi; "delay": chỉ thấy mở từ lần đọc trạng thái thứ N
+        BS["doors"][door_id].update({"delay": f["delay"]} if f.get("delay") else {"unlocked": True})
+        return _bs_reply(f["late_code"], "Device timeout")
+    if op == "login":
+        user = (body or {}).get("User") or {}
+        if (user.get("login_id"), user.get("password")) != ("srb-door", "door-pass"):
+            return _bs_reply("101", "Login failed", 400)
+        resp = _bs_reply(User={"user_id": "2", "login_id": "srb-door"})
+        resp.headers["bs-session-id"] = BS_SESSION
+        return resp
+    if request.headers.get("bs-session-id") != BS_SESSION:
+        return _bs_reply("10", "Login required", 401)
+    extra = {}
+    if op == "status":
+        for d in BS["doors"].values():
+            if d.get("delay"):
+                d["delay"] -= 1
+                d["unlocked"] = d["unlocked"] or not d["delay"]
+        rows = [{"door_id": {"id": str(i)}, "unlocked": str(d["unlocked"]).lower(),
+                 "opened": str(d["opened"]).lower(), "status": str(d["flags"]), "alarm": "0"} for i, d in BS["doors"].items()]
+        extra["DoorStatusCollection"] = {"total": len(rows), "rows": rows}
+    elif op != "logout":
+        if (type(door_id) is not int or door_id not in BS["doors"]
+                or body != {"DoorCollection": {"total": 1, "rows": [{"id": door_id}]}}):
+            return _bs_reply("20", "Invalid query parameter")
+        d = BS["doors"][door_id]
+        if f.get("row_code"):
+            extra["DoorCollection"] = {"rows": [{"id": door_id, "code": f["row_code"]}]}
+        elif op == "unlock":
+            d["unlocked"] = True
+        elif not d["stuck"]:
+            d.update(unlocked=False)
+    if f.get("sleep"):
+        await asyncio.sleep(f["sleep"])
+    if f.get("garbage"):
+        return Response("<html>garbage</html>")
+    if f.get("no_code"):
+        return JSONResponse(extra)
+    return _bs_reply(**extra)
+
+
+@app.post("/_biostar/_reset")
+def biostar_reset():
+    _bs_reset()
+    return {"ok": True}
+
+
+@app.post("/_biostar/_set")
+async def biostar_set(request: Request):
+    d = await request.json()
+    for k, v in d.get("doors", {}).items():
+        BS["doors"][int(k)].update(v)
+    if "fail" in d:
+        BS.update(fail=d["fail"], seen={})
+    return {"ok": True}
+
+
+@app.get("/_biostar/_calls")
+def biostar_calls():
+    return BS["calls"]
 
 
 @app.post("/_reset")

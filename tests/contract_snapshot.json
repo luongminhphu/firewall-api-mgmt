@@ -289,6 +289,7 @@
    "auth_method": "*",
    "block_group": "*",
    "can_change_password": "*",
+   "can_door": "*",
    "host_prefix": "*",
    "managed_user": "*",
    "master_key_set": "*",
@@ -301,6 +302,193 @@
    "user": "*",
    "users_strict": "*",
    "version": "*"
+  },
+  "status": 200
+ },
+ "door_events": {
+  "content_type": "application/json",
+  "shape": {
+   "events": [
+    {
+     "action": "*",
+     "actor": "*",
+     "actor_name": "*",
+     "client_ip": "*",
+     "door": "*",
+     "message": "*",
+     "note": "*",
+     "result": "*",
+     "site": "*",
+     "ts": "*"
+    }
+   ]
+  },
+  "status": 200
+ },
+ "door_events_csv": {
+  "content_type": "text/csv",
+  "status": 200
+ },
+ "door_events_verify": {
+  "content_type": "application/json",
+  "shape": {
+   "broken_at": "*",
+   "checked": "*",
+   "message": "*",
+   "ok": "*"
+  },
+  "status": 200
+ },
+ "door_mark_closed": {
+  "content_type": "application/json",
+  "shape": {
+   "log_ok": "*",
+   "message": "*",
+   "request_id": "*",
+   "result": "*"
+  },
+  "status": 200
+ },
+ "door_mark_not_held": {
+  "content_type": "application/json",
+  "detail": "Cửa không ở trạng thái đang mở",
+  "shape": {
+   "detail": "*"
+  },
+  "status": 409
+ },
+ "door_release": {
+  "content_type": "application/json",
+  "shape": {
+   "log_ok": "*",
+   "message": "*",
+   "request_id": "*",
+   "result": "*"
+  },
+  "status": 200
+ },
+ "door_settings": {
+  "content_type": "application/json",
+  "shape": {
+   "base_url": "*",
+   "doors": [],
+   "enabled": "*",
+   "has_password": "*",
+   "username": "*",
+   "verify_tls": "*"
+  },
+  "status": 200
+ },
+ "door_settings_bad_url": {
+  "content_type": "application/json",
+  "detail": "Địa chỉ BioStar không hợp lệ (dạng https://may-chu[:cổng], không kèm đường dẫn)",
+  "shape": {
+   "detail": "*"
+  },
+  "status": 400
+ },
+ "door_settings_put": {
+  "content_type": "application/json",
+  "shape": {
+   "base_url": "*",
+   "doors": [
+    {
+     "door_id": "*",
+     "key": "*",
+     "name": "*",
+     "site": "*"
+    }
+   ],
+   "enabled": "*",
+   "has_password": "*",
+   "username": "*",
+   "verify_tls": "*"
+  },
+  "status": 200
+ },
+ "door_settings_shared_or_unlisted": {
+  "content_type": "application/json",
+  "detail": "Thay đổi liên quan cửa server room cần tài khoản quản trị đích danh (có trong danh sách người dùng)",
+  "shape": {
+   "detail": "*"
+  },
+  "status": 403
+ },
+ "door_settings_test": {
+  "content_type": "application/json",
+  "shape": {
+   "door_ids": [
+    "*"
+   ],
+   "message": "*",
+   "ok": "*"
+  },
+  "status": 200
+ },
+ "door_unlock": {
+  "content_type": "application/json",
+  "shape": {
+   "log_ok": "*",
+   "message": "*",
+   "request_id": "*",
+   "result": "*"
+  },
+  "status": 200
+ },
+ "door_unlock_no_note": {
+  "content_type": "application/json",
+  "detail": "Lý do / ghi chú phải từ 5 đến 500 ký tự",
+  "shape": {
+   "detail": "*"
+  },
+  "status": 400
+ },
+ "door_unlock_no_right": {
+  "content_type": "application/json",
+  "detail": "Bạn chưa được cấp quyền dùng chức năng cửa server room này",
+  "shape": {
+   "detail": "*"
+  },
+  "status": 403
+ },
+ "doors": {
+  "content_type": "application/json",
+  "shape": {
+   "can_close": "*",
+   "can_mark": "*",
+   "can_open": "*",
+   "configured": "*",
+   "doors": [
+    {
+     "held": {
+      "actor": "*",
+      "actor_name": "*",
+      "note": "*",
+      "request_id": "*",
+      "since": "*"
+     },
+     "key": "*",
+     "last_open": {
+      "actor": "*",
+      "actor_name": "*",
+      "note": "*",
+      "result": "*",
+      "ts": "*"
+     },
+     "name": "*",
+     "site": "*",
+     "status": {
+      "connected": "*",
+      "opened": "*",
+      "text": "*",
+      "unlocked": "*",
+      "warn": "*"
+     }
+    }
+   ],
+   "enabled": "*",
+   "error": "*",
+   "notify_ok": "*"
   },
   "status": 200
  },
@@ -862,6 +1050,10 @@
   "GET /api/changes/verify",
   "GET /api/config",
   "GET /api/docs",
+  "GET /api/doors",
+  "GET /api/doors/events",
+  "GET /api/doors/events.csv",
+  "GET /api/doors/events/verify",
   "GET /api/firewalls",
   "GET /api/firewalls/{fw_id}/group-cache",
   "GET /api/firewalls/{fw_id}/group-members",
@@ -888,6 +1080,7 @@
   "GET /api/review/my",
   "GET /api/review/settings",
   "GET /api/review/verify",
+  "GET /api/settings/doors",
   "GET /api/settings/license",
   "GET /api/settings/smtp",
   "GET /api/users",
@@ -914,6 +1107,9 @@
   "POST /api/autoblock/unblock",
   "POST /api/block",
   "POST /api/changes/sync",
+  "POST /api/doors/{key}/mark-closed",
+  "POST /api/doors/{key}/release",
+  "POST /api/doors/{key}/unlock",
   "POST /api/firewalls",
   "POST /api/firewalls/test-all",
   "POST /api/firewalls/{fw_id}/test",
@@ -933,6 +1129,7 @@
   "POST /api/review/campaigns/{cid}/drafts/{scope}/send",
   "POST /api/review/campaigns/{cid}/drafts/{scope}/test",
   "POST /api/review/items/{item_id}/decision",
+  "POST /api/settings/doors/test",
   "POST /api/settings/smtp/check",
   "POST /api/settings/smtp/test",
   "POST /api/unblock",
@@ -948,6 +1145,7 @@
   "PUT /api/notify/contacts",
   "PUT /api/notify/settings",
   "PUT /api/review/settings",
+  "PUT /api/settings/doors",
   "PUT /api/settings/license",
   "PUT /api/settings/smtp",
   "PUT /api/users/{uid}",
@@ -1030,6 +1228,7 @@
   "content_type": "application/json",
   "shape": {
    "auth_type": "*",
+   "can_door": "*",
    "created_at": "*",
    "created_by": "*",
    "display_name": "*",
@@ -1066,6 +1265,7 @@
   "content_type": "application/json",
   "shape": {
    "auth_type": "*",
+   "can_door": "*",
    "created_at": "*",
    "created_by": "*",
    "display_name": "*",

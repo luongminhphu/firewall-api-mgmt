@@ -59,7 +59,7 @@ function renderUsers() {
           <div class="muted">${esc(u.display_name || "")}</div>
           ${u.enabled ? "" : '<span class="chip chip--err only-mobile">Đã khóa</span>'}</td>
       <td class="nowrap">${u.auth_type === "microsoft" ? "Microsoft" + (u.entra_linked ? '<div class="muted small">đã liên kết Entra</div>' : '<div class="muted small">chờ đăng nhập lần đầu</div>') : "Mật khẩu"}</td>
-      <td>${permChip(u)}</td>
+      <td>${permChip(u)}${u.can_door ? ' <span class="chip chip--info">Mở cửa</span>' : ""}</td>
       <td>${u.enabled ? '<span class="chip chip--ok">Hoạt động</span>' : '<span class="chip chip--err">Đã khóa</span>'}</td>
       <td class="nowrap">${esc(fmtTime(u.last_login) || "—")}</td>
       <td class="nowrap">
@@ -103,6 +103,7 @@ function editUser(u) {
   $("#u-note").value = u.note || "";
   $("#u-admin").checked = u.is_admin;
   $("#u-enabled").checked = u.enabled;
+  $("#u-door").checked = !!u.can_door;
   userState.auth = u.auth_type; userState.perm = u.permission;
   segSet("u-auth", u.auth_type); segSet("u-perm", u.permission);
   $("#u-perm").classList.toggle("is-disabled", u.is_admin);
@@ -155,6 +156,7 @@ $("#u-form").addEventListener("submit", async (e) => {
     permission: $("#u-admin").checked ? "write" : userState.perm,
     is_admin: $("#u-admin").checked,
     enabled: $("#u-enabled").checked,
+    can_door: $("#u-door").checked,
     note: $("#u-note").value,
   };
   if (pw) body.password = pw;
