@@ -80,20 +80,81 @@ for bad in (None, {}, {"DoorCollection": {"total": 2, "rows": [{"id": 11}, {"id"
             {"DoorCollection": {"total": True, "rows": [{"id": 11}]}}, {**good, "x": 1},
             {"DoorCollection": {"total": 1, "rows": [{"id": 11, "x": 1}]}}):
     chk(f"body sai → PolicyViolation: {bad}", violates(lambda: policy.check("unlock", bad, {11, 12})))
-chk("OPS đúng 6 thao tác", set(policy.OPS) == {"login", "logout", "status", "doors", "unlock", "release"}
-    and policy.COMMANDS == {"unlock", "release"} and policy.OPS["doors"] == ("GET", "/api/doors"))
+chk("OPS đúng 7 thao tác", set(policy.OPS) == {"login", "logout", "status", "doors", "door_search", "unlock", "release"}
+    and policy.COMMANDS == {"unlock", "release"} and policy.OPS["doors"] == ("GET", "/api/doors")
+    and policy.OPS["door_search"] == ("POST", "/api/v2/doors/search"))
+for bad in (None, {}, {"limit": 500}, {"limit": 500.0, "door_group_id": 1}, {"limit": 500, "door_group_id": True},
+            {"limit": 500, "door_group_id": 2}, {"limit": 500, "door_group_id": 1, "x": 1}):
+    chk(f"body search sai → PolicyViolation: {bad}", violates(lambda: policy.check("door_search", bad, {11, 12})))
+reset()
+with client() as c:
+    chk("gửi search body sai → PolicyViolation, không chạm mạng",
+        violates(lambda: c._send("door_search", {"limit": 1})) and calls() == [], calls())
 reset()
 with client() as c:
     chk("execute('doors') và GET doors kèm body → PolicyViolation", violates(lambda: c.execute("doors", 11))
         and violates(lambda: c._send("doors", {})))
     chk("vi phạm không gửi gì", calls() == [], calls())
-    names = c.door_names()
-    chk("tên cửa, dòng có code lạ không bị coi là lỗi", names == {11: "Cửa 11", 12: "Cửa 12"}, names)
+    got = c.door_names([11, 12])
+    chk("tên cửa, dòng có code lạ không bị coi là lỗi", got == ({11: "Cửa 11", 12: "Cửa 12"}, ""), got)
+
+
+def read_names(doors=None, fail=None):
+    reset(doors=doors or {}, fail=fail or {})
+    with client() as c:
+        c.statuses()
+        got = c.door_names([11, 12])
+    return got, [x["op"] for x in calls() if x["op"] in ("doors", "door_search")]
+
+
+def rows(*pairs):
+    return {"rows": [{"id": i, "name": n} for i, n in pairs]}
+
+
+ALL = {11: "Cửa 11", 12: "Cửa 12"}
+got, ops = read_names(doors={"11": {"name": " A "}, "12": {"name": "B"}})
+chk("tên có sẵn ở status → không gọi GET / search", got == ({11: "A", 12: "B"}, "") and ops == [], (got, ops))
+got, ops = read_names()
+chk("rows đảo thứ tự vẫn ghép đúng ID", got == (ALL, "") and ops == ["doors"], (got, ops))
+got, ops = read_names(doors={"11": {"name": "Cửa 11"}})
+chk("ghép hai nguồn: 11 ở status, 12 ở GET", got == (ALL, "") and ops == ["doors"], (got, ops))
+got, ops = read_names(doors={"11": {"name": ""}})
+chk("tên rỗng ở status = không có tên", got == (ALL, "") and ops == ["doors"], (got, ops))
+got, ops = read_names(fail={"doors": {"http": 404}})
+chk("GET lỗi → search (rows đảo)", got[0] == ALL and ops == ["doors", "door_search"]
+    and got[1] == "GET /api/doors: BioStar trả HTTP 404: forced", (got, ops))
+got, ops = read_names(fail={"doors": {"http": 500}, "door_search": {"http": 404}})
+chk("cả hai lỗi → không tên, lý do kèm đường dẫn", got[0] == {} and "GET /api/doors: " in got[1]
+    and "POST /api/v2/doors/search: BioStar trả HTTP 404" in got[1], got)
+for name, spec in (("rác", {"garbage": True}), ("rows không phải list", {"rows": "x"}), ("chỉ ID lạ", rows(("99", "Z"))),
+                   ("ID không phải số nguyên", rows((11.0, "a"), ("+11", "b"), (" 12", "c"), (True, "d"), ("9" * 40, "e"))),
+                   ("tên trắng", rows(("11", "  "), ("12", None)))):
+    got, ops = read_names(fail={"doors": spec, "door_search": {"http": 404}})
+    chk(f"nguồn không cho tên ({name})", got[0] == {} and got[1].startswith("GET /api/doors: "), got)
+got, ops = read_names(fail={"doors": rows(("99", "Z"))})
+chk("nguồn chỉ có ID lạ → hỏi search, không trả ID lạ", got[0] == ALL
+    and got[1] == "GET /api/doors: phản hồi không có tên cửa", got)
+got, ops = read_names(fail={"doors": rows((11, "A"), ("11", "B"), ("12", "C"))})
+chk("tên mâu thuẫn trong một nguồn → bỏ, nguồn sau không điền lại", got[0] == {12: "C"}
+    and got[1] == "tên cửa không khớp nhau (ID 11)" and ops == ["doors"], (got, ops))
+got, ops = read_names(doors={"11": {"name": "Khác"}}, fail={"doors": rows(("12", "C"), ("11", "A"))})
+chk("GET nói khác status cho cùng ID → bỏ", got[0] == {12: "C"} and "không khớp nhau (ID 11)" in got[1], got)
+got, ops = read_names(fail={"doors": rows(("11", "A"), ("12", None)), "door_search": rows(("11", "B"), ("12", "C"))})
+chk("tên mâu thuẫn giữa hai nguồn đã hỏi → bỏ", got[0] == {12: "C"} and "không khớp nhau (ID 11)" in got[1], got)
+
 reset(fail={"doors": {"rows": [None, 5, {"id": "x", "name": "a"}, {"id": "11", "name": None}, {"id": {}, "name": "b"},
-                               {"id": "12", "name": "a\x00\nb http://x.y/z door-pass"}]}})
+                               {"id": "12", "name": "a\x00\nb http://x.y/z door-pass"}]},
+            "door_search": {"rows": []}})
 with client() as c:
-    names = c.door_names()
-    chk("phản hồi rác → bỏ dòng hỏng, tên được làm sạch", names == {12: "ab [url] ***"}, names)
+    got = c.door_names([11, 12])
+    chk("phản hồi rác → bỏ dòng hỏng, tên được làm sạch, một phần thiếu tên", got[0] == {12: "ab [url] ***"}
+        and "/api/v2/doors/search: phản hồi không có tên cửa" in got[1], got)
+
+reset()
+with client() as c:
+    c.execute("unlock", 11)
+    c.execute("release", 11)
+chk("lệnh cửa không đọc tên", not [x for x in calls() if x["op"] in ("doors", "door_search")], calls())
 
 # ------------------------------------------------------------ lỗi của lệnh
 for name, spec, want in (

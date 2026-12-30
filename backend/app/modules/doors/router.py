@@ -207,9 +207,14 @@ def _test(cfg: dict, password: str = "") -> dict:
     names: dict[int, str] = {}
     statuses, error = service.read_statuses(cfg, password, names)
     ids = sorted(statuses or {})
-    message = error or f"Kết nối được, BioStar trả về {len(ids)} cửa"
-    if ids and not any(names.get(i) for i in ids):
-        message += ". Không đọc được tên cửa"
+    message = error
+    if statuses is not None:  # khi đọc được trạng thái, `error` là lý do thiếu tên
+        message = f"Kết nối được, BioStar trả về {len(ids)} cửa"
+        missing = [i for i in ids if i not in names]
+        if missing:
+            what = ("Không đọc được tên cửa" if len(missing) == len(ids)
+                    else f"Chưa có tên cho cửa ID {', '.join(map(str, missing))}")
+            message += f". {what}" + (f" ({error})" if error else "")
     return {"ok": statuses is not None, "door_ids": ids,
             "doors": [{"id": i, "name": names.get(i, "")} for i in ids], "message": message}
 

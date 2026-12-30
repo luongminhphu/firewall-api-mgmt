@@ -15,6 +15,7 @@ from . import policy
 TIMEOUT = httpx.Timeout(10.0, connect=5.0)
 CONFIRM_TIMEOUT = httpx.Timeout(4.0)
 LOGOUT_TIMEOUT = httpx.Timeout(3.0)
+NAMES_TIMEOUT = httpx.Timeout(5.0)  # hai nguồn tên: login 10 + status 10 + 5 + 5 + logout 3 < 55 s
 # Xấu nhất một lệnh: login 10 + status 10 + lệnh 10 + 3×(0.7 + 4) đọc lại + logout 3 = 47.1 s < 55 s (App Proxy / ingress)
 SESSION_HEADER = "bs-session-id"
 CONFIRM_READS = 3
@@ -45,6 +46,13 @@ def _int(v) -> int | None:
         return int(str(v))
     except ValueError:
         return None
+
+
+def _name_id(v) -> int | None:
+    """ID để ghép tên: chỉ int thật hoặc chuỗi chữ số (không nhận 11.0, " 11", "+11")."""
+    if type(v) is int:
+        return v
+    return int(v) if isinstance(v, str) and re.fullmatch(r"[0-9]{1,18}", v) else None
 
 
 @dataclass
@@ -79,6 +87,7 @@ class BioStarClient:
         self._username, self._password = username, password
         self._allowed = frozenset(allowed_ids)
         self._session = ""
+        self._status_names: list[tuple] = []  # (id, name) thô từ lần đọc trạng thái gần nhất
         self._http = httpx.Client(base_url=base_url.rstrip("/"), verify=verify, timeout=timeout,
                                   follow_redirects=False, trust_env=False)
 
@@ -158,6 +167,8 @@ class BioStarClient:
         rows = col.get("rows") if isinstance(col, dict) else None
         if not isinstance(rows, list):
             raise BioStarError("Phản hồi BioStar thiếu trạng thái cửa", sent=True)
+        self._status_names = [(d.get("id"), d.get("name")) for r in rows if isinstance(r, dict)
+                              for d in [r.get("door_id")] if isinstance(d, dict)]
         out = {}
         for row in rows:
             if not isinstance(row, dict):
@@ -170,21 +181,50 @@ class BioStarClient:
                                       flags=_int(row.get("status")), alarm=_int(row.get("alarm")) or 0)
         return out
 
-    def door_names(self) -> dict[int, str]:
-        """Tên cửa (chỉ để hiển thị); dòng hỏng bị bỏ qua."""
-        if not self._session:
-            self.login()
-        _, data = self._send("doors", None)
+    def _name_rows(self, op: str, body) -> list[tuple]:
+        _, data = self._send(op, body, NAMES_TIMEOUT)
         col = data.get("DoorCollection")
         rows = col.get("rows") if isinstance(col, dict) else None
-        out = {}
-        for row in rows if isinstance(rows, list) else []:
-            if not isinstance(row, dict):
+        return [(r.get("id"), r.get("name")) for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+
+    def door_names(self, ids) -> tuple[dict[int, str], str]:
+        """Tên cửa (chỉ để hiển thị) cho `ids`, ghép duy nhất theo ID, kèm lý do của các nguồn không cho tên.
+
+        Nguồn: trạng thái đã đọc → GET doors → tìm cửa v2; dừng khi đủ. Hai tên khác nhau cho một ID → bỏ hẳn.
+        """
+        if not self._session:
+            self.login()
+        ids, names, clashed, reasons = set(ids), {}, set(), []
+        for op, body in ((None, None), ("doors", None), ("door_search", policy.DOOR_SEARCH_BODY)):
+            missing = ids - names.keys() - clashed
+            if not missing:
+                break
+            where = " ".join(policy.OPS[op]) if op else "trạng thái cửa"
+            try:
+                pairs = self._name_rows(op, body) if op else self._status_names
+                found: dict[int, set[str]] = {}
+                for raw_id, raw_name in pairs:
+                    door_id = _name_id(raw_id)
+                    name = self._clean(raw_name).strip() if isinstance(raw_name, str) else ""
+                    if door_id in ids and name:
+                        found.setdefault(door_id, set()).add(name)
+            except Exception as exc:  # noqa: BLE001 — nguồn này hỏng thì hỏi nguồn sau
+                why = str(exc) if isinstance(exc, BioStarError) else type(exc).__name__
+                reasons.append(f"{where}: {why}"[:130])
                 continue
-            door_id, name = _int(row.get("id")), row.get("name")
-            if door_id is not None and isinstance(name, str):
-                out[door_id] = self._clean(name)
-        return out
+            for door_id, seen in found.items():
+                if door_id in names:
+                    seen.add(names[door_id])
+                if door_id in clashed or len(seen) > 1:
+                    clashed.add(door_id)
+                    names.pop(door_id, None)
+                else:
+                    names[door_id] = seen.pop()
+            if op and not missing & found.keys():
+                reasons.append(f"{where}: phản hồi không có tên cửa"[:130])
+        if clashed:
+            reasons.insert(0, f"tên cửa không khớp nhau (ID {', '.join(map(str, sorted(clashed)))})"[:130])
+        return names, "; ".join(reasons)
 
     def _reads(self, door_id: int):
         """Đọc lại trạng thái có chờ, tối đa CONFIRM_READS lần; None = lần đọc đó không được."""

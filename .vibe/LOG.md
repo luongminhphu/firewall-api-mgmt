@@ -105,3 +105,6 @@
 - 2026-12-30 08:05 UTC: người dùng thêm yêu cầu chọn cửa từ danh sách; plan thêm D5–D8, T-03, T-04; Gate 1 vòng 2.
 - 2026-12-30 08:07 UTC: T-01 done (contract cần ghi lại câu 400 mới, làm trong T-03). Gate 1 vòng 2 PASS WITH CONCERNS, nhận C-06…C-10. Giao T-03 rồi T-04.
 - 2026-12-30 08:26 UTC: T-03, T-04, T-02 xong. Gate 2 backend PASS; T-04 (TB) Opus tự đọc diff. doors_test 152 đạt SQLite + PostgreSQL; ui_smoke 3/3 đạt sau một lượt lỗi 1 ca trong run_all. Người dùng duyệt tạo PR và merge khi CI đạt (30/12/2026).
+- 2026-12-30 09:02 UTC: Bắt đầu v2.15.1 (tên cửa BioStar). Lưu trữ plan v2.15.0. Gate 1.
+- 2026-12-30 09:04 UTC: Gate 1 PASS WITH CONCERNS, nhận C-01…C-05. Giao T-01.
+- 2026-12-30 09:18 UTC: T-01, T-02 xong. Gate 2 PASS WITH CONCERNS (Minor). run_all đạt. Chủ sản phẩm duyệt tạo và merge PR (30/12/2026).

@@ -190,7 +190,7 @@ chk("không body: trả tên cửa, không audit", r["doors"] == NAMES and not a
 chk("/api/doors không gọi GET doors", c.get("/api/doors", headers=A).status_code == 200)
 mk.post("/_reset")
 c.get("/api/doors", headers=D)
-chk("đọc trạng thái thường không đọc tên", calls("status") and not calls("doors"), calls())
+chk("đọc trạng thái thường không đọc tên", calls("status") and not calls("doors") and not calls("door_search"), calls())
 
 form = {"base_url": MOCK + "/_biostar/", "username": " srb-door ", "password": "door-pass"}
 settings({"clear_password": True, "enabled": False})
@@ -228,12 +228,20 @@ chk("tài khoản không đích danh → 403", all(test_form(saved_url, h).statu
 
 for name, spec in (("HTTP 500", {"http": 500}), ("rác", {"garbage": True}),
                    ("tên null", {"rows": [{"id": "11", "name": None}, 7]}), ("rows không phải list", {"rows": "x"})):
-    mock(fail={"doors": spec})
+    mock(fail={"doors": spec, "door_search": spec})
     r = test_form(saved_url)
-    chk(f"đọc tên lỗi ({name}) → vẫn ok, tên trống", r.status_code == 200 and r.json()["ok"]
+    msg = r.json()["message"]
+    chk(f"đọc tên lỗi ({name}) → vẫn ok, tên trống, có lý do", r.status_code == 200 and r.json()["ok"]
         and r.json()["doors"] == [{"id": 11, "name": ""}, {"id": 12, "name": ""}]
-        and r.json()["message"].endswith("Không đọc được tên cửa"), r.text)
-mock(fail={"doors": {"rows": [{"id": "11", "name": "A\x00\x07B"}]}})
+        and "Không đọc được tên cửa (GET /api/doors: " in msg and "; POST /api/v2/doors/search: " in msg, r.text)
+mock(fail={"doors": {"http": 404}})
+r = test_form(saved_url).json()
+chk("GET lỗi → tên từ search, message không báo thiếu", r["doors"] == NAMES and r["message"].endswith("2 cửa"), r)
+mock(fail={"doors": {"rows": [{"id": "11", "name": "A"}]}, "door_search": {"http": 404}})
+r = test_form(saved_url).json()
+chk("một phần thiếu tên → nêu ID + lý do", r["doors"] == [{"id": 11, "name": "A"}, {"id": 12, "name": ""}]
+    and "Chưa có tên cho cửa ID 12 (POST /api/v2/doors/search: BioStar trả HTTP 404" in r["message"], r)
+mock(fail={"doors": {"rows": [{"id": "11", "name": "A\x00\x07B"}, {"id": "12", "name": "C"}]}})
 r = test_form(saved_url)
 chk("tên có ký tự điều khiển được lọc", r.status_code == 200 and r.json()["doors"][0]["name"] == "AB", r.text)
 

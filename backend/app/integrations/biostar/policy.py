@@ -1,4 +1,4 @@
-"""Điểm chặn duy nhất cho lệnh gửi tới BioStar 2: chỉ 6 thao tác (`doors` chỉ đọc tên cửa), lệnh cửa chỉ với đúng một cửa đã khai báo."""
+"""Điểm chặn duy nhất cho lệnh gửi tới BioStar 2: chỉ 7 thao tác (`doors`, `door_search` chỉ đọc tên cửa), lệnh cửa chỉ với đúng một cửa đã khai báo."""
 from __future__ import annotations
 
 from typing import Final
@@ -8,10 +8,12 @@ OPS: Final[dict[str, tuple[str, str]]] = {
     "logout": ("POST", "/api/logout"),
     "status": ("POST", "/api/doors/status"),
     "doors": ("GET", "/api/doors"),
+    "door_search": ("POST", "/api/v2/doors/search"),
     "unlock": ("POST", "/api/doors/unlock"),
     "release": ("POST", "/api/doors/release"),
 }
 COMMANDS: Final[frozenset[str]] = frozenset({"unlock", "release"})
+DOOR_SEARCH_BODY: Final[dict[str, int]] = {"limit": 500, "door_group_id": 1}
 
 
 class PolicyViolation(Exception):
@@ -28,6 +30,9 @@ def check(op: str, body, allowed_ids) -> None:
         raise PolicyViolation(f"Thao tác BioStar không được phép: {op}")
     if op == "doors" and body is not None:
         raise PolicyViolation("Đọc danh sách cửa không được kèm body")
+    # type() chứ không isinstance: 500.0 == 500 và True == 1 trong Python
+    if op == "door_search" and (body != DOOR_SEARCH_BODY or any(type(v) is not int for v in body.values())):
+        raise PolicyViolation("Tìm cửa chỉ được dùng body cố định")
     if op not in COMMANDS:
         return
     try:
