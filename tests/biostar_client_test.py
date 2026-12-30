@@ -80,7 +80,20 @@ for bad in (None, {}, {"DoorCollection": {"total": 2, "rows": [{"id": 11}, {"id"
             {"DoorCollection": {"total": True, "rows": [{"id": 11}]}}, {**good, "x": 1},
             {"DoorCollection": {"total": 1, "rows": [{"id": 11, "x": 1}]}}):
     chk(f"body sai → PolicyViolation: {bad}", violates(lambda: policy.check("unlock", bad, {11, 12})))
-chk("OPS đúng 5 thao tác", set(policy.OPS) == {"login", "logout", "status", "unlock", "release"})
+chk("OPS đúng 6 thao tác", set(policy.OPS) == {"login", "logout", "status", "doors", "unlock", "release"}
+    and policy.COMMANDS == {"unlock", "release"} and policy.OPS["doors"] == ("GET", "/api/doors"))
+reset()
+with client() as c:
+    chk("execute('doors') và GET doors kèm body → PolicyViolation", violates(lambda: c.execute("doors", 11))
+        and violates(lambda: c._send("doors", {})))
+    chk("vi phạm không gửi gì", calls() == [], calls())
+    names = c.door_names()
+    chk("tên cửa, dòng có code lạ không bị coi là lỗi", names == {11: "Cửa 11", 12: "Cửa 12"}, names)
+reset(fail={"doors": {"rows": [None, 5, {"id": "x", "name": "a"}, {"id": "11", "name": None}, {"id": {}, "name": "b"},
+                               {"id": "12", "name": "a\x00\nb http://x.y/z door-pass"}]}})
+with client() as c:
+    names = c.door_names()
+    chk("phản hồi rác → bỏ dòng hỏng, tên được làm sạch", names == {12: "ab [url] ***"}, names)
 
 # ------------------------------------------------------------ lỗi của lệnh
 for name, spec, want in (

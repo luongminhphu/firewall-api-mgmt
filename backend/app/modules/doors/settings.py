@@ -1,6 +1,7 @@
 """Cấu hình cửa server room (app_settings['door.settings']). Mật khẩu BioStar mã hóa AES-256-GCM, GET chỉ trả has_password."""
 from __future__ import annotations
 
+import ipaddress
 import uuid
 
 from sqlalchemy.orm import Session
@@ -16,6 +17,7 @@ KEY = "door.settings"
 DEFAULTS = {"enabled": False, "base_url": "", "username": "", "password_enc": "", "verify_tls": True, "doors": []}
 CONFIG_LOCK = "door:config"  # đổi cấu hình và ghi dòng request của lệnh cửa không chạy xen nhau
 MAX_DOORS = 20
+HTTP_NETS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"))  # RFC1918
 
 
 def raw(db: Session) -> dict:
@@ -40,7 +42,15 @@ def valid_base_url(url: str) -> bool:
         return False
     if chat._local_ok(u):  # test: http://127.0.0.1:<port>/prefix
         return True
-    return u.scheme == "https" and u.path in ("", "/")
+    if u.path not in ("", "/"):
+        return False
+    if u.scheme == "https":
+        return True
+    try:  # http không mã hoá: chỉ IPv4 dạng số trong mạng nội bộ (tên miền không biết phân giải đi đâu)
+        ip = ipaddress.IPv4Address(u.hostname)
+    except ValueError:
+        return False
+    return u.scheme == "http" and any(ip in n for n in HTTP_NETS)
 
 
 def _text(v, label: str, *, required: bool = True) -> str:
@@ -48,6 +58,32 @@ def _text(v, label: str, *, required: bool = True) -> str:
     if (required and not v) or len(v) > 120 or (v and not v.isprintable()):
         raise AppError(400, f"{label} không hợp lệ (bắt buộc, tối đa 120 ký tự)")
     return v
+
+
+def _base_url(v) -> str:
+    url = str(v).strip()
+    if url and not valid_base_url(url):
+        raise AppError(400, "Địa chỉ BioStar không hợp lệ (dạng https://may-chu[:cổng] hoặc http://IP-nội-bộ[:cổng], không kèm đường dẫn)")
+    return url.rstrip("/")
+
+
+def draft(saved: dict, data: dict) -> tuple[dict, str]:
+    """Cấu hình để kiểm tra kết nối với giá trị trên form (không lưu) + mật khẩu nhập mới ("" = dùng bản đã lưu)."""
+    cfg = dict(saved)
+    if data.get("verify_tls") is not None:
+        cfg["verify_tls"] = bool(data["verify_tls"])
+    if data.get("base_url") is not None:
+        cfg["base_url"] = _base_url(data["base_url"])
+    if data.get("username") is not None:
+        cfg["username"] = _text(data["username"], "Tài khoản BioStar", required=False)
+    if not (cfg["base_url"] and cfg["username"]):
+        raise AppError(400, "Nhập địa chỉ và tài khoản BioStar để kiểm tra")
+    password = str(data.get("password") or "")
+    # mật khẩu đã lưu chỉ đi tới đúng máy chủ + tài khoản đã lưu, không qua kết nối yếu hơn
+    if not password and (not saved["password_enc"] or (saved["verify_tls"] and not cfg["verify_tls"])
+                         or (cfg["base_url"], cfg["username"]) != (saved["base_url"], saved["username"])):
+        raise AppError(400, "Nhập mật khẩu BioStar để kiểm tra với địa chỉ / tài khoản này")
+    return cfg, password
 
 
 def _doors(items: list[dict], old: list[dict]) -> list[dict]:
@@ -73,7 +109,9 @@ def _changes(old: dict, new: dict) -> list[str]:
     # đi vào email / chat: không kèm địa chỉ máy chủ hay tài khoản (giá trị cũ → mới chỉ ở audit)
     out = [f"{'bật' if new[k] else 'tắt'} {label}" for k, label in (("enabled", "chức năng"), ("verify_tls", "kiểm tra TLS"))
            if old[k] != new[k]]
-    out += [f"đổi {label}" for k, label in (("base_url", "địa chỉ máy chủ"), ("username", "tài khoản")) if old[k] != new[k]]
+    plain = " (http, không mã hoá)" if new["base_url"].lower().startswith("http://") else ""
+    out += [f"đổi {label}" for k, label in (("base_url", "địa chỉ máy chủ" + plain), ("username", "tài khoản"))
+            if old[k] != new[k]]
     if old["password_enc"] != new["password_enc"]:
         out.append("đổi mật khẩu" if new["password_enc"] else "xóa mật khẩu")
     before, after = ({d["key"]: d for d in c["doors"]} for c in (old, new))
@@ -95,10 +133,7 @@ def update(db: Session, data: dict, p: dict, client_ip: str) -> dict:
             if data.get(k) is not None:
                 cfg[k] = bool(data[k])
         if data.get("base_url") is not None:
-            url = str(data["base_url"]).strip()
-            if url and not valid_base_url(url):
-                raise AppError(400, "Địa chỉ BioStar không hợp lệ (dạng https://may-chu[:cổng], không kèm đường dẫn)")
-            cfg["base_url"] = url.rstrip("/")
+            cfg["base_url"] = _base_url(data["base_url"])
         if data.get("username") is not None:
             cfg["username"] = _text(data["username"], "Tài khoản BioStar", required=False)
         if data.get("clear_password"):

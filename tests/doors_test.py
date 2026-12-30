@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import sys
 import threading
+import time
 
 import httpx
 import sqlalchemy as sa
@@ -123,9 +124,13 @@ GOOD = {"base_url": MOCK + "/_biostar", "username": "srb-door", "password": "doo
         "doors": [{"site": "Site A", "name": "Cửa 1", "door_id": 11}, {"site": "Site B", "name": "Cửa 2", "door_id": 12}]}
 chk("cấu hình: không phải admin → 403", c.get("/api/settings/doors", headers=D).status_code == 403
     and settings({}, D).status_code == 403 and c.post("/api/settings/doors/test", headers=D).status_code == 403)
-for url in ("http://10.0.0.1", "https://u:p@biostar.local", "https://biostar.local/api", "https://biostar.local?x=1",
+for url in ("http://biostar.local", "http://8.8.8.8", "http://0.0.0.0", "http://127.0.0.2:80", "http://169.254.1.1",
+            "http://192.0.2.1", "http://100.64.0.1", "http://172.32.0.1", "http://[fc00::1]", "http://u:p@10.0.0.1",
+            "http://10.0.0.1/api", "http://10.0.0.1?x=1", "https://u:p@biostar.local", "https://biostar.local/api", "https://biostar.local?x=1",
             "https://biostar.local#f", "ftp://biostar.local", "https://"):
     chk(f"base_url sai → 400: {url}", settings({"base_url": url}).status_code == 400)
+for url in ("http://10.0.0.1", "http://10.0.0.1:8795", "http://172.16.0.1", "http://192.168.0.1"):
+    chk(f"base_url http nội bộ → 200: {url}", settings({"base_url": url}).status_code == 200)
 chk("base_url https kèm cổng → 200", settings({"base_url": "https://biostar.local:8443/"}).status_code == 200)
 chk("enabled thiếu dữ liệu → 400", settings({"enabled": True}).status_code == 400)
 for bad in ([{"site": "", "name": "x", "door_id": 1}], [{"site": "s", "name": "a\nb", "door_id": 1}],
@@ -143,6 +148,14 @@ r = settings({"doors": j["doors"]})
 chk("gửi lại key có thật → giữ key", [d["key"] for d in r.json()["doors"]] == [K1, K2])
 r = settings({"base_url": "https://khac.local", "enabled": False})
 chk("đổi base_url không gửi mật khẩu → xoá mật khẩu", r.status_code == 200 and not r.json()["has_password"], r.text)
+settings({"base_url": "https://10.0.0.1", "password": "p"})
+r = settings({"base_url": "HTTP://10.0.0.1"})
+chk("đổi https → http không gửi mật khẩu → xoá mật khẩu", r.status_code == 200 and not r.json()["has_password"], r.text)
+with SessionLocal() as db:
+    note = db.scalars(sa.select(DoorEvent.note).where(DoorEvent.action == "config").order_by(DoorEvent.id.desc())).first()
+body = outbox("door_config")[-1].body
+chk("thông báo ghi http không mã hoá, không nêu địa chỉ", "đổi địa chỉ máy chủ (http, không mã hoá)" in note
+    and "(http, không mã hoá)" in body and "10.0.0.1" not in note + body, (note, body))
 settings({**GOOD, "doors": j["doors"], "enabled": True})
 r = settings({"username": "khac", "enabled": False})
 chk("đổi username không gửi mật khẩu → xoá mật khẩu", not r.json()["has_password"])
@@ -151,6 +164,87 @@ r = c.post("/api/settings/doors/test", headers=A).json()
 chk("test kết nối trả id cửa, không gửi lệnh", r["ok"] and r["door_ids"] == [11, 12] and not commands(), r)
 mock(fail={"login": {"http": 500}})
 chk("test kết nối lỗi → ok false", c.post("/api/settings/doors/test", headers=A).json()["ok"] is False)
+mock(fail={})
+
+
+# ------------------------------------------------------------ kiểm tra kết nối bằng giá trị trên form
+def test_form(body, h=None):
+    return c.post("/api/settings/doors/test", headers=h or A, json=body)
+
+
+def audits():
+    with SessionLocal() as db:
+        return [(a.result, a.message) for a in db.scalars(sa.select(AuditLog).where(
+            AuditLog.action == "door.config_test").order_by(AuditLog.id))]
+
+
+def side_effects():
+    with SessionLocal() as db:
+        return db.scalar(sa.select(sa.func.count()).select_from(DoorEvent)), len(outbox()), \
+            db.scalar(sa.select(sa.func.count()).select_from(EmailOutbox))
+
+
+NAMES = [{"id": 11, "name": "Cửa 11"}, {"id": 12, "name": "Cửa 12"}]
+r = c.post("/api/settings/doors/test", headers=A).json()
+chk("không body: trả tên cửa, không audit", r["doors"] == NAMES and not audits(), (r, audits()))
+chk("/api/doors không gọi GET doors", c.get("/api/doors", headers=A).status_code == 200)
+mk.post("/_reset")
+c.get("/api/doors", headers=D)
+chk("đọc trạng thái thường không đọc tên", calls("status") and not calls("doors"), calls())
+
+form = {"base_url": MOCK + "/_biostar/", "username": " srb-door ", "password": "door-pass"}
+settings({"clear_password": True, "enabled": False})
+saved, before = c.get("/api/settings/doors", headers=A).json(), side_effects()
+mk.post("/_reset")
+r = test_form(form).json()
+chk("chưa lưu mật khẩu: kiểm tra bằng form → ok + tên cửa", r["ok"] and r["doors"] == NAMES and r["door_ids"] == [11, 12], r)
+chk("một phiên đăng nhập, không lệnh cửa", [x["op"] for x in calls()] == ["login", "status", "doors", "logout"], calls())
+chk("không lưu, không ghi nhật ký cửa / thư / chat", c.get("/api/settings/doors", headers=A).json() == saved
+    and side_effects() == before)
+a = audits()
+chk("hai dòng audit request → ok", [x[0] for x in a] == ["request", "ok"] and MOCK in a[0][1] and "srb-door" in a[0][1]
+    and "verify_tls=" in a[0][1], a)
+mk.post("/_reset")
+r = test_form({**form, "password": "sai-mat-khau"})
+a = audits()[2:]
+chk("sai mật khẩu → ok false, đủ hai dòng audit, không lộ mật khẩu", r.status_code == 200 and not r.json()["ok"]
+    and [x[0] for x in a] == ["request", "error"] and "sai-mat-khau" not in r.text + json.dumps(audits()), (r.text, a))
+
+settings({"password": "door-pass", "enabled": True})
+saved_url = {"base_url": MOCK + "/_biostar", "username": "srb-door"}
+chk("mật khẩu trống + đúng địa chỉ / tài khoản đã lưu → dùng bản đã lưu", test_form(saved_url).json()["ok"])
+mk.post("/_reset")
+n = len(audits())
+for name, body in (("địa chỉ khác", {**saved_url, "base_url": "http://10.0.0.1"}),
+                   ("tài khoản khác", {**saved_url, "username": "khac"}),
+                   ("hạ verify_tls", {**saved_url, "verify_tls": False})):
+    r = test_form(body)
+    chk(f"mật khẩu trống, {name} → 400", r.status_code == 400 and "Nhập mật khẩu" in r.json()["detail"], r.text)
+for body in ({"base_url": "http://8.8.8.8", "password": "p"}, {"base_url": "", "password": "p"},
+             {"username": "", "password": "p"}):
+    chk(f"form sai → 400: {body}", test_form(body).status_code == 400)
+chk("các ca 400 không gửi request, không audit", calls() == [] and len(audits()) == n, calls())
+chk("tài khoản không đích danh → 403", all(test_form(saved_url, h).status_code == 403 for h in (A0, SH)) and calls() == [])
+
+for name, spec in (("HTTP 500", {"http": 500}), ("rác", {"garbage": True}),
+                   ("tên null", {"rows": [{"id": "11", "name": None}, 7]}), ("rows không phải list", {"rows": "x"})):
+    mock(fail={"doors": spec})
+    r = test_form(saved_url)
+    chk(f"đọc tên lỗi ({name}) → vẫn ok, tên trống", r.status_code == 200 and r.json()["ok"]
+        and r.json()["doors"] == [{"id": 11, "name": ""}, {"id": 12, "name": ""}]
+        and r.json()["message"].endswith("Không đọc được tên cửa"), r.text)
+mock(fail={"doors": {"rows": [{"id": "11", "name": "A\x00\x07B"}]}})
+r = test_form(saved_url)
+chk("tên có ký tự điều khiển được lọc", r.status_code == 200 and r.json()["doors"][0]["name"] == "AB", r.text)
+
+mock(fail={"doors": {"sleep": 1.5}})
+out = []
+ts = [threading.Thread(target=lambda: out.append(test_form(saved_url).status_code)) for _ in range(2)]
+[t.start() for t in ts]
+time.sleep(0.7)
+chk("audit request đã ghi khi còn đang gọi BioStar", audits()[-1][0] == "request", audits()[-1:])
+[t.join() for t in ts]
+chk("hai lần kiểm tra song song → một 409", sorted(out) == [200, 409], out)
 mock(fail={})
 
 # ------------------------------------------------------------ quyền

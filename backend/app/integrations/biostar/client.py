@@ -131,7 +131,7 @@ class BioStarClient:
         code = info.get("code")
         if code is None and op in policy.COMMANDS:  # login chỉ cần header session, status chỉ cần DoorStatusCollection
             raise BioStarError("Phản hồi BioStar không có mã kết quả", sent=True)
-        col = data.get("DoorCollection")
+        col = data.get("DoorCollection") if op in policy.COMMANDS else None  # GET doors: rows[] là dữ liệu cửa
         rows = col.get("rows") if isinstance(col, dict) else None
         codes = [code] + [r.get("code") for r in rows or [] if isinstance(r, dict)]
         bad = [c for c in codes if c is not None and str(c) != "0"]
@@ -168,6 +168,22 @@ class BioStarClient:
                 continue
             out[door_id] = DoorStatus(unlocked=_bool(row.get("unlocked")), opened=_bool(row.get("opened")),
                                       flags=_int(row.get("status")), alarm=_int(row.get("alarm")) or 0)
+        return out
+
+    def door_names(self) -> dict[int, str]:
+        """Tên cửa (chỉ để hiển thị); dòng hỏng bị bỏ qua."""
+        if not self._session:
+            self.login()
+        _, data = self._send("doors", None)
+        col = data.get("DoorCollection")
+        rows = col.get("rows") if isinstance(col, dict) else None
+        out = {}
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            door_id, name = _int(row.get("id")), row.get("name")
+            if door_id is not None and isinstance(name, str):
+                out[door_id] = self._clean(name)
         return out
 
     def _reads(self, door_id: int):

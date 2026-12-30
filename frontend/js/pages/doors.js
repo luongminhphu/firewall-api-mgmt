@@ -211,13 +211,33 @@ async function loadEvents() {
 }
 
 // ------------------------------------------------------------ cấu hình (Cài đặt › Cửa server room)
+let picks = null; // { at: địa chỉ + tài khoản đã dùng, doors } từ lần Kiểm tra kết nối; null = nhập ID bằng số
+const addr = () => `${$("#dr-url").value.trim().replace(/\/+$/, "")}\n${$("#dr-user").value.trim()}`;
+
+function doorField(value = "") {
+  if (!picks) {
+    return `<label class="field"><span>ID cửa BioStar</span><input data-k="door_id" type="number" min="1" step="1" required value="${esc(value)}" /></label>`;
+  }
+  const opts = [["", "Chọn cửa…"], ...picks.doors.map((d) => [String(d.id), d.name ? `${d.name} (ID ${d.id})` : `ID ${d.id}`])];
+  if (!opts.some(([v]) => v === String(value))) opts.push([String(value), `ID ${value} (BioStar không trả về)`]);
+  return `<label class="field"><span>Cửa trên BioStar</span><select class="select" data-k="door_id" required>${opts.map(([v, t]) =>
+    `<option value="${esc(v)}"${v === String(value) ? " selected" : ""}>${esc(t)}</option>`).join("")}</select></label>`;
+}
+
+// chỉ thay ô cửa: focus / chữ đang gõ ở ô khác giữ nguyên
+function setPicks(next) {
+  picks = next;
+  $("#dr-door-hint").hidden = !!picks;
+  $$('#dr-doors [data-k="door_id"]').forEach((el) => { el.closest("label").outerHTML = doorField(el.value); });
+}
+
 function doorRow(d = {}) {
   const el = document.createElement("div");
   el.className = "row door-row";
   el.dataset.key = d.key || "";
   el.innerHTML = `<label class="field"><span>Địa điểm</span><input data-k="site" required maxlength="120" value="${esc(d.site)}" /></label>
     <label class="field"><span>Tên cửa</span><input data-k="name" required maxlength="120" value="${esc(d.name)}" /></label>
-    <label class="field"><span>ID cửa BioStar</span><input data-k="door_id" type="number" min="1" step="1" required value="${esc(d.door_id)}" /></label>
+    ${doorField(d.door_id)}
     <button type="button" class="btn btn--danger-ghost" data-del>Xóa cửa</button>`;
   return el;
 }
@@ -228,6 +248,14 @@ const cfgMsg = (kind, text) => {
   el.textContent = text;
 };
 
+// http:// không mã hoá: ô kiểm tra TLS không có tác dụng (giá trị đã chọn giữ nguyên)
+function syncTls() {
+  const http = /^http:\/\//i.test($("#dr-url").value.trim());
+  $("#dr-http-warn").hidden = !http;
+  $("#dr-tls-warn").hidden = http || $("#dr-tls").checked;
+  $("#dr-tls").disabled = http;
+}
+
 function fillConfig(c) {
   dirty = false;
   $("#dr-enabled").checked = c.enabled;
@@ -236,7 +264,8 @@ function fillConfig(c) {
   $("#dr-pass").value = "";
   $("#dr-pass").placeholder = c.has_password ? "Để trống = giữ mật khẩu đã lưu" : "Chưa có mật khẩu";
   $("#dr-tls").checked = c.verify_tls;
-  $("#dr-tls-warn").hidden = c.verify_tls;
+  syncTls();
+  if (picks && picks.at !== addr()) setPicks(null);
   $("#dr-doors").replaceChildren(...c.doors.map(doorRow));
 }
 
@@ -246,6 +275,7 @@ export async function loadDoorConfig() {
     cfgOwner = state.user;
     dirty = false;
     cfgMsg("", "");
+    setPicks(null);
   }
   if (dirty) return;
   try {
@@ -301,7 +331,18 @@ $("#dr-verify").addEventListener("click", async () => {
 
 $("#dr-form").addEventListener("input", () => {
   dirty = true;
-  $("#dr-tls-warn").hidden = $("#dr-tls").checked;
+  syncTls();
+  if (picks && picks.at !== addr()) { // danh sách của máy chủ / tài khoản khác: tránh chọn nhầm cửa
+    setPicks(null);
+    cfgMsg("", "");
+  }
+});
+$("#dr-doors").addEventListener("input", (e) => {
+  if (!picks || e.target.dataset.k !== "door_id") return;
+  const row = e.target.closest(".door-row");
+  const name = row.querySelector('[data-k="name"]');
+  if (name.value && name.value !== row.dataset.auto) return; // không ghi đè chữ người dùng gõ
+  name.value = row.dataset.auto = picks.doors.find((d) => String(d.id) === e.target.value)?.name || "";
 });
 $("#dr-add").addEventListener("click", () => {
   dirty = true;
@@ -341,12 +382,28 @@ $("#dr-test").addEventListener("click", async (e) => {
   const b = e.currentTarget;
   b.disabled = true;
   cfgMsg("info", "Đang kết nối BioStar…");
+  const at = addr(), who = state.user;
+  let body; // form chưa sửa: kiểm tra cấu hình đã lưu
+  if (dirty) {
+    body = { base_url: $("#dr-url").value.trim(), username: $("#dr-user").value.trim(), verify_tls: $("#dr-tls").checked };
+    if ($("#dr-pass").value) body.password = $("#dr-pass").value;
+  }
   try {
-    const r = await api("/api/settings/doors/test", { method: "POST" });
-    cfgMsg(r.ok ? "ok" : "error", `${r.message}${r.ok ? `. ID cửa thấy được: ${r.door_ids.join(", ") || "không có"}` : ""}${
-      dirty ? " (đang dùng cấu hình đã lưu, chưa gồm thay đổi trên form)" : ""}`);
+    const r = await api("/api/settings/doors/test", { method: "POST", body });
+    if (who !== state.user) cfgMsg("", "");
+    else if (at !== addr()) cfgMsg("info", "Địa chỉ / tài khoản đã đổi trong lúc kiểm tra. Bấm Kiểm tra kết nối lại.");
+    else if (!r.ok) cfgMsg("error", r.message);
+    else {
+      setPicks(r.doors.length ? { at, doors: r.doors } : null);
+      if (picks && !$("#dr-doors .door-row")) {
+        dirty = true;
+        $("#dr-doors").append(doorRow());
+      }
+      cfgMsg("ok", `${r.message}${picks ? ". Chọn cửa ở Danh sách cửa." : ""}`);
+    }
   } catch (ex) {
-    cfgMsg("error", ex.message);
+    if (who === state.user) cfgMsg("error", ex.message);
+    else cfgMsg("", "");
   }
   b.disabled = false;
 });

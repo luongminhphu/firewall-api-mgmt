@@ -181,6 +181,8 @@ r, ds = call("door_settings_put", "PUT", "/api/settings/doors", headers=H,
                    "password": "door-pass", "doors": [{"site": "Site", "name": "Door", "door_id": 11}]})
 call("door_settings_bad_url", "PUT", "/api/settings/doors", headers=H, json={"base_url": "http://x"}, keep_detail=True)
 call("door_settings_test", "POST", "/api/settings/doors/test", headers=H)
+call("door_settings_test_form", "POST", "/api/settings/doors/test", headers=H,
+     json={"base_url": "http://127.0.0.1:4470/_biostar", "username": "srb-door", "password": "door-pass"})
 key = ds["doors"][0]["key"]
 c.post("/api/users", headers=H, json={"username": "door.user", "password": "Matkhau12345", "can_door": True})
 D = {"X-Auth-Token": c.post("/api/login", json={"user": "door.user", "password": "Matkhau12345"}).json()["token"]}

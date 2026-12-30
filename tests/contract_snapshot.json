@@ -381,7 +381,7 @@
  },
  "door_settings_bad_url": {
   "content_type": "application/json",
-  "detail": "Địa chỉ BioStar không hợp lệ (dạng https://may-chu[:cổng], không kèm đường dẫn)",
+  "detail": "Địa chỉ BioStar không hợp lệ (dạng https://may-chu[:cổng] hoặc http://IP-nội-bộ[:cổng], không kèm đường dẫn)",
   "shape": {
    "detail": "*"
   },
@@ -419,6 +419,29 @@
   "shape": {
    "door_ids": [
     "*"
+   ],
+   "doors": [
+    {
+     "id": "*",
+     "name": "*"
+    }
+   ],
+   "message": "*",
+   "ok": "*"
+  },
+  "status": 200
+ },
+ "door_settings_test_form": {
+  "content_type": "application/json",
+  "shape": {
+   "door_ids": [
+    "*"
+   ],
+   "doors": [
+    {
+     "id": "*",
+     "name": "*"
+    }
    ],
    "message": "*",
    "ok": "*"
