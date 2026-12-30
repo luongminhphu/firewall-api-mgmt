@@ -1,4 +1,4 @@
-"""Điểm chặn duy nhất cho lệnh gửi tới BioStar 2: chỉ 5 thao tác, lệnh cửa chỉ với đúng một cửa đã khai báo."""
+"""Điểm chặn duy nhất cho lệnh gửi tới BioStar 2: chỉ 6 thao tác (`doors` chỉ đọc tên cửa), lệnh cửa chỉ với đúng một cửa đã khai báo."""
 from __future__ import annotations
 
 from typing import Final
@@ -7,6 +7,7 @@ OPS: Final[dict[str, tuple[str, str]]] = {
     "login": ("POST", "/api/login"),
     "logout": ("POST", "/api/logout"),
     "status": ("POST", "/api/doors/status"),
+    "doors": ("GET", "/api/doors"),
     "unlock": ("POST", "/api/doors/unlock"),
     "release": ("POST", "/api/doors/release"),
 }
@@ -25,6 +26,8 @@ def command_body(door_id: int) -> dict:
 def check(op: str, body, allowed_ids) -> None:
     if op not in OPS:
         raise PolicyViolation(f"Thao tác BioStar không được phép: {op}")
+    if op == "doors" and body is not None:
+        raise PolicyViolation("Đọc danh sách cửa không được kèm body")
     if op not in COMMANDS:
         return
     try:

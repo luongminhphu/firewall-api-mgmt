@@ -1260,15 +1260,17 @@ Ví dụ:
                     <p class="muted tiny">Kết nối máy chủ BioStar 2 và khai báo cửa. Cấp quyền mở cửa cho từng người ở tab Người dùng.</p></div></div>
                   <form id="dr-form" autocomplete="off">
                     <label class="check"><input type="checkbox" id="dr-enabled" /><span>Cho phép mở cửa từ app (tắt thì app không nhận lệnh mở, vẫn đóng được cửa đang mở)</span></label>
-                    <label class="field"><span>Địa chỉ BioStar 2</span><input id="dr-url" placeholder="https://biostar.example.local" /></label>
+                    <label class="field"><span>Địa chỉ BioStar 2</span><input id="dr-url" placeholder="https://biostar.example.local hoặc http://10.0.0.1" /></label>
                     <div class="row row--2">
                       <label class="field"><span>Tài khoản</span><input id="dr-user" autocomplete="off" /></label>
                       <label class="field"><span>Mật khẩu</span><input id="dr-pass" type="password" autocomplete="new-password" /></label>
                     </div>
                     <label class="check"><input type="checkbox" id="dr-tls" checked /><span>Kiểm tra chứng chỉ TLS của máy chủ</span></label>
                     <p id="dr-tls-warn" class="alert alert--warn" hidden>Không kiểm tra chứng chỉ: kết nối có thể bị giả mạo và lộ mật khẩu BioStar.</p>
+                    <p id="dr-http-warn" class="alert alert--warn" hidden>Địa chỉ http:// không mã hoá: mật khẩu BioStar và lệnh cửa có thể bị đọc hoặc giả mạo trên đường truyền. Chỉ dùng trong mạng nội bộ tin cậy.</p>
                     <fieldset class="field">
                       <legend>Danh sách cửa</legend>
+                      <p id="dr-door-hint" class="tiny muted">Bấm Kiểm tra kết nối để chọn cửa từ danh sách BioStar, hoặc nhập ID.</p>
                       <div id="dr-doors"></div>
                       <div class="row"><button type="button" class="btn" id="dr-add">Thêm cửa</button></div>
                     </fieldset>

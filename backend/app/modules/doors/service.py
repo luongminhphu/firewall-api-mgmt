@@ -76,14 +76,23 @@ def held(db: Session, keys: list[str] | None = None) -> dict[str, dict]:
     return out
 
 
-def read_statuses(cfg: dict) -> tuple[dict | None, str]:
-    """Trạng thái mọi cửa (một lần đăng nhập). (None, lỗi tiếng Việt) nếu không đọc được."""
-    if not (cfg["base_url"] and cfg["username"] and cfg["password_enc"]):
+def read_statuses(cfg: dict, password: str = "", names: dict | None = None) -> tuple[dict | None, str]:
+    """Trạng thái mọi cửa (một lần đăng nhập). (None, lỗi tiếng Việt) nếu không đọc được.
+
+    `password`: dùng thay mật khẩu đã lưu. `names`: nếu truyền vào, điền thêm tên cửa trong cùng phiên (được thì tốt).
+    """
+    if not (cfg["base_url"] and cfg["username"] and (password or cfg["password_enc"])):
         return None, "Chưa cấu hình BioStar"
     try:
-        with BioStarClient(cfg["base_url"], cfg["username"], decrypt(cfg["password_enc"]),
+        with BioStarClient(cfg["base_url"], cfg["username"], password or decrypt(cfg["password_enc"]),
                            verify=cfg["verify_tls"]) as cli:
-            return cli.statuses(), ""
+            statuses = cli.statuses()
+            if names is not None:
+                try:
+                    names.update(cli.door_names())
+                except Exception as exc:  # noqa: BLE001 — thiếu tên không làm hỏng kết quả trạng thái
+                    log.warning("Không đọc được tên cửa (%s)", type(exc).__name__)
+            return statuses, ""
     except BioStarError as exc:
         return None, str(exc)
     except (ValueError, RuntimeError):  # MASTER_KEY thiếu / đã đổi

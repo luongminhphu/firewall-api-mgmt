@@ -1017,18 +1017,64 @@ const confirmOk = async (page) => {
       await tab(p5, "settings");
       await p5.click('#st-nav [data-st="doors"]');
       await p5.waitForFunction(() => /Chưa có mật khẩu/.test(document.querySelector("#dr-pass").placeholder));
+      const httpUi = async () => [await p5.isVisible("#dr-http-warn"), await p5.isDisabled("#dr-tls")].join();
+      await p5.fill("#dr-url", "https://10.0.0.1");
+      chk("cửa: https → không cảnh báo http, ô TLS bật", (await httpUi()) === "false,false");
+      await p5.uncheck("#dr-tls");
+      await p5.fill("#dr-url", " HTTP://10.0.0.1");
+      chk("cửa: http → cảnh báo http thay cảnh báo TLS, ô TLS tắt", (await httpUi()) === "true,true"
+        && !(await p5.isVisible("#dr-tls-warn")) && !(await p5.isChecked("#dr-tls")));
+      await p5.fill("#dr-url", "https://10.0.0.1");
+      chk("cửa: về https → cảnh báo TLS hiện lại", (await httpUi()) === "false,false" && (await p5.isVisible("#dr-tls-warn")));
+      await p5.check("#dr-tls");
       await p5.fill("#dr-url", "http://127.0.0.1:4470/_biostar");
       await p5.fill("#dr-user", "srb-door");
       await p5.fill("#dr-pass", "door-pass");
       await p5.check("#dr-enabled");
-      await p5.click("#dr-add");
-      await p5.fill('#dr-doors [data-k="site"]', "Site A");
-      await p5.fill('#dr-doors [data-k="name"]', "Cửa 1");
-      await p5.fill('#dr-doors [data-k="door_id"]', "11");
-      await p5.click("#dr-save");
-      await p5.waitForSelector("#dr-cfg-msg.alert--ok");
+      const pick = '#dr-doors select[data-k="door_id"]';
+      const num = '#dr-doors input[data-k="door_id"]';
+      const doorName = '#dr-doors [data-k="name"]';
+      await p5.click("#dr-test"); // chưa lưu: kiểm tra bằng giá trị đang nhập
+      await p5.waitForSelector(pick);
+      chk("cửa: kiểm tra trước khi lưu → tự thêm dòng có select tên cửa, ẩn gợi ý",
+        (await p5.textContent(pick)).includes("Cửa 11 (ID 11)") && !(await p5.isVisible("#dr-door-hint"))
+        && /Chọn cửa ở Danh sách cửa/.test(await p5.textContent("#dr-cfg-msg")));
+      await p5.selectOption(pick, "11");
+      chk("cửa: chọn cửa → tự điền tên", (await p5.inputValue(doorName)) === "Cửa 11");
+      await p5.selectOption(pick, "");
+      chk("cửa: bỏ chọn → xoá tên đã tự điền", (await p5.inputValue(doorName)) === "");
+      await p5.fill(doorName, "Tên riêng");
+      await p5.selectOption(pick, "11");
+      chk("cửa: chọn lại không ghi đè tên tự gõ", (await p5.inputValue(doorName)) === "Tên riêng");
+      await p5.fill("#dr-user", "srb-door2");
+      chk("cửa: đổi tài khoản → về ô số giữ giá trị, hiện gợi ý",
+        (await p5.inputValue(num)) === "11" && (await p5.isVisible("#dr-door-hint")));
+      await p5.fill("#dr-user", "srb-door");
+      const mockSet = (fail) => fetch("http://127.0.0.1:4470/_biostar/_set", { method: "POST",
+        headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fail }) });
+      await mockSet({ doors: { sleep: 1 } });
       await p5.click("#dr-test");
-      await p5.waitForFunction(() => /ID cửa thấy được: 11/.test(document.querySelector("#dr-cfg-msg").textContent));
+      await p5.fill("#dr-url", "http://10.0.0.1");
+      await p5.waitForSelector("#dr-test:not([disabled])");
+      chk("cửa: kết quả về sau khi đổi địa chỉ → không dùng danh sách", (await p5.$$(pick)).length === 0
+        && /đã đổi trong lúc kiểm tra/.test(await p5.textContent("#dr-cfg-msg")));
+      await mockSet({});
+      await p5.fill("#dr-url", "http://127.0.0.1:4470/_biostar/"); // dấu / cuối: lưu xong vẫn giữ danh sách
+      await p5.click("#dr-test");
+      await p5.waitForSelector(pick);
+      await p5.fill('#dr-doors [data-k="site"]', "Site A");
+      await p5.fill(doorName, "Cửa 1");
+      await p5.click("#dr-save");
+      await p5.waitForFunction(() => /Đã lưu/.test(document.querySelector("#dr-cfg-msg").textContent));
+      chk("cửa: lưu xong vẫn giữ select", (await p5.inputValue(pick)) === "11");
+      await p5.click("#dr-add");
+      chk("cửa: dòng thêm sau cũng là select", (await p5.$$(pick)).length === 2);
+      await p5.click("#dr-doors .door-row:last-child [data-del]");
+      await p5.reload();
+      await tab(p5, "settings");
+      await p5.click('#st-nav [data-st="doors"]');
+      await p5.waitForSelector("#dr-doors .door-row");
+      chk("cửa: tải lại form với địa chỉ http → vẫn cảnh báo, ô TLS tắt", (await httpUi()) === "true,true");
       await tab(p5, "doors");
       await p5.waitForSelector("#dr-list [data-door] .door__chips");
       chk("cửa: chưa cấp quyền → nút Mở cửa tắt kèm lý do", await p5.isDisabled('[data-act="unlock"]')

@@ -1021,3 +1021,12 @@ Theo yêu cầu chủ sản phẩm: email gửi đại diện chỉ rà soát **
 - **Tệp tĩnh**: `?v=<băm nội dung>` + import map; `immutable` chỉ khi băm khớp tệp đang có, nên hai pod khác phiên bản vẫn an toàn.
 - **API**: thêm tham số `rows=false` cho `/api/vpn/rules` (mặc định như cũ). Chi tiết rule của firewall ngoài phạm vi VPN trả 404 thay vì 500.
 - **Deferred**: tìm IP trong lịch sử và audit (~100 ms, cần `pg_trgm`), PDF, `/api/changes` không có trần số dòng khi lô rất lớn.
+
+## 40. BioStar 2 qua http và chọn cửa từ danh sách (v2.15.0, 30/12/2026)
+
+Chủ sản phẩm cho biết máy chủ BioStar 2 chỉ có http và yêu cầu chọn cửa từ danh sách.
+
+- **http**: `valid_base_url` nhận `http://` khi host là IPv4 dạng số thuộc 10/8, 172.16/12, 192.168/16. Tên miền và IP khác vẫn phải https. Form hiện cảnh báo không mã hoá; email / chat ghi "(http, không mã hoá)" khi đổi sang http, không nêu địa chỉ.
+- **Kiểm tra bằng giá trị trên form**: `POST /api/settings/doors/test` nhận body tuỳ chọn, không lưu gì. Mật khẩu đã lưu chỉ dùng lại khi địa chỉ, tài khoản không đổi và không hạ kiểm tra TLS. Cần quản trị viên đích danh, mỗi lúc một lần, audit `door.config_test` ghi trước khi gọi mạng.
+- **Danh sách cửa**: thêm một thao tác chỉ đọc `GET /api/doors` vào `policy.py`. ID lấy từ `/api/doors/status`; tên là phần bổ sung, đọc lỗi thì chỉ hiện ID.
+- **Chưa kiểm chứng trên BioStar thật**: chưa tìm thấy tài liệu công khai của Suprema cho `GET /api/doors`; hình dạng phản hồi suy từ phản hồi tạo cửa và các API danh sách cùng kiểu.

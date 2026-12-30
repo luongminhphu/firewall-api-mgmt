@@ -13,7 +13,8 @@ from sqlalchemy.orm import Session, aliased
 
 from ...auth.rbac import (admin, door_check, door_closer, door_manager, door_operator, door_viewer, is_door_closer,
                           is_door_manager, is_door_operator, is_door_viewer, principal, require_managed)
-from ...core import hashchain
+from ...core import hashchain, jobs
+from ...core.audit import audit
 from ...core.db import get_session
 from ...core.deps import client_ip_of
 from ...core.errors import AppError
@@ -39,6 +40,13 @@ class DoorIn(_In):
     site: str = ""
     name: str = ""
     door_id: StrictInt
+
+
+class TestIn(_In):
+    base_url: str | None = None
+    username: str | None = None
+    password: str | None = None  # bỏ trống = mật khẩu đã lưu (chỉ khi đúng địa chỉ + tài khoản đã lưu)
+    verify_tls: bool | None = None
 
 
 class SettingsIn(_In):
@@ -195,11 +203,43 @@ def settings_put(request: Request, payload: SettingsIn = Body(...), db: Session 
     return dset.update(db, payload.model_dump(exclude_unset=True), p, client_ip_of(request))
 
 
+def _test(cfg: dict, password: str = "") -> dict:
+    names: dict[int, str] = {}
+    statuses, error = service.read_statuses(cfg, password, names)
+    ids = sorted(statuses or {})
+    message = error or f"Kết nối được, BioStar trả về {len(ids)} cửa"
+    if ids and not any(names.get(i) for i in ids):
+        message += ". Không đọc được tên cửa"
+    return {"ok": statuses is not None, "door_ids": ids,
+            "doors": [{"id": i, "name": names.get(i, "")} for i in ids], "message": message}
+
+
 @router.post("/api/settings/doors/test")
-def settings_test(db: Session = Depends(get_session), p: dict = Depends(admin)):
-    """Đăng nhập + đọc trạng thái bằng cấu hình đã lưu; không gửi lệnh cửa."""
-    cfg = dset.raw(db)
+def settings_test(request: Request, payload: TestIn | None = Body(default=None), db: Session = Depends(get_session),
+                  p: dict = Depends(admin)):
+    """Đăng nhập + đọc trạng thái, tên cửa; không lưu, không gửi lệnh cửa. Không body = cấu hình đã lưu."""
+    if payload is None:
+        cfg = dset.raw(db)
+        db.commit()
+        return _test(cfg)
+    require_managed(p, db, request, "config")
+    cfg, password = dset.draft(dset.raw(db), payload.model_dump())
     db.commit()
-    statuses, error = service.read_statuses(cfg)
-    return {"ok": statuses is not None, "door_ids": sorted(statuses or {}),
-            "message": error or f"Kết nối được, BioStar trả về {len(statuses)} cửa"}
+    with jobs.lock("door:config_test", blocking=False) as got:
+        if not got:
+            raise AppError(409, "Đang có một lần kiểm tra kết nối khác, thử lại sau")
+        target = f"{cfg['base_url']}; tài khoản {cfg['username']}; verify_tls={cfg['verify_tls']}"
+
+        def log_line(result: str, message: str) -> None:
+            audit(db, action="door.config_test", fw=None, target=dset.KEY, result=result, message=message,
+                  actor=p["user"][:120], client_ip=client_ip_of(request)[:64])
+            db.commit()  # không giữ transaction trong lúc gọi BioStar
+
+        log_line("request", f"Kiểm tra kết nối {target}")  # lỗi ghi audit → không chạm mạng
+        result, message = "error", "Lỗi không mong đợi"
+        try:
+            out = _test(cfg, password)
+            result, message = "ok" if out["ok"] else "error", out["message"]
+            return out
+        finally:
+            log_line(result, f"{message} ({target})")

@@ -466,6 +466,24 @@ async def biostar_api(path: str, request: Request):
     return _bs_reply(**extra)
 
 
+@app.get("/_biostar/api/doors")
+async def biostar_doors(request: Request):
+    BS["calls"].append({"op": "doors", "door_id": None})
+    f = BS["fail"].get("doors", {})
+    if request.headers.get("bs-session-id") != BS_SESSION:
+        return _bs_reply("10", "Login required", 401)
+    if f.get("sleep"):
+        await asyncio.sleep(f["sleep"])
+    if f.get("http"):
+        return _bs_reply("1", "forced", f["http"])
+    if f.get("garbage"):
+        return Response("<html>garbage</html>")
+    rows = f["rows"] if "rows" in f else [{"id": str(i), "name": f"Cửa {i}"} for i in BS["doors"]]
+    if "rows" not in f:
+        rows[0]["code"] = "7"  # dữ liệu cửa có trường `code`, không phải mã lỗi
+    return _bs_reply(DoorCollection={"total": 2, "rows": rows})
+
+
 @app.post("/_biostar/_reset")
 def biostar_reset():
     _bs_reset()

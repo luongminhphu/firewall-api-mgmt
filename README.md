@@ -330,7 +330,7 @@ kubectl kustomize deploy/k8s/overlays/rancher/ | less        # xem trước
 kubectl apply -k deploy/k8s/overlays/rancher/
 kubectl -n sophos-blocker rollout status statefulset/soc-rapid-block-db
 kubectl -n sophos-blocker rollout status deployment/soc-rapid-block-app
-curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.14.0"}
+curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.15.0"}
 ```
 
 Có thể làm bằng giao diện: Rancher ▸ **Import YAML**, dán kết quả `kubectl kustomize …`, chọn namespace `sophos-blocker`.
@@ -713,7 +713,11 @@ Chỉ người có ô **Được mở / đóng cửa server room** (tab *Ngườ
 - **Nhắc đóng**: cứ 6 giờ kể từ lúc mở, app kiểm tra và gửi email cho nhóm Infra và người mở nếu cửa vẫn mở hoặc không đọc được trạng thái. Cần bật email ở *Cài đặt › Email & thông báo*. Cửa đã khoá ngoài app thì app tự ghi nhận và thôi nhắc.
 - **Ghi nhận đã đóng tại chỗ** (quản trị viên): dùng khi BioStar không trả lời mà đã có người kiểm tra cửa. Thao tác này chỉ ghi nhật ký, không gửi lệnh tới cửa.
 
-**Cấu hình** (quản trị viên, *Cài đặt › Cửa server room*): địa chỉ `https://`, tài khoản, mật khẩu BioStar (mã hoá AES-256-GCM, không trả về client), danh sách cửa (địa điểm, tên, ID cửa trên BioStar) và công tắc cho phép mở cửa. Mặc định tắt.
+**Cấu hình** (quản trị viên, *Cài đặt › Cửa server room*): địa chỉ `https://` (hoặc `http://` kèm IP nội bộ 10.x, 172.16–31.x, 192.168.x nếu máy chủ không có HTTPS), tài khoản, mật khẩu BioStar (mã hoá AES-256-GCM, không trả về client), danh sách cửa (địa điểm, tên, ID cửa trên BioStar) và công tắc cho phép mở cửa. Mặc định tắt.
+
+**Chọn cửa từ danh sách**: nhập địa chỉ, tài khoản, mật khẩu rồi bấm *Kiểm tra kết nối* (chưa cần lưu). Kết nối được thì ô ID cửa thành danh sách cửa của BioStar để chọn. BioStar không trả tên cửa thì danh sách chỉ hiện ID. Mỗi lần kiểm tra bằng địa chỉ chưa lưu đều ghi vào nhật ký hệ thống.
+
+**Dùng `http://`**: mật khẩu BioStar và lệnh mở cửa đi không mã hoá, người cùng đường mạng có thể đọc hoặc giả mạo. Nên bật HTTPS trên BioStar khi có thể; nếu không, chỉ cho máy chủ của app truy cập cổng BioStar.
 
 **Trước khi bật với cửa thật**:
 
@@ -829,7 +833,7 @@ E2E_DATABASE_URL=postgresql+psycopg2://u:p@127.0.0.1:5432/srb bash tests/run_e2e
 | `ops_test.py` | Nén gzip response lớn, dọn công việc nền cũ |
 | `write_timeout_test.py` | Firewall chậm (mock trễ lệnh ghi): tạo IP Host / ghi group timeout nhưng firewall vẫn ghi xong → app đọc lại và báo thành công, lịch sử ghi đúng người chặn (không thành "Thay đổi ngoài app"); firewall không ghi hoặc quá trần chờ → báo "Chưa xác nhận"; object có sẵn vừa thêm vào group tính là mới; lệnh đọc không dùng timeout ghi |
 | `group_sync_test.py` | Đồng bộ group giữa 3 mock: xem trước đúng hợp / thiếu / bỏ qua, áp dụng chỉ thêm, không thêm lại IP đã bỏ chặn (qua app, trên WebAdmin, ở firewall khác), whitelist đổi sau xem trước, xem trước quá hạn / bị bỏ chặn chen giữa → 409, group ngoài danh sách → 403 + audit, nhãn `[SRB-SYNC]` (thiếu nhãn → `not_tagged`, gỡ nhãn sau xem trước → không ghi, đọc lại trước khi ghi), thông báo Infra, Network / Range (lọc mạng đặc biệt, so khớp theo dải, loại Chặn / Cho phép, fail-closed khi tra lỗi), phân quyền, báo cáo không tính là lượt chặn mới, chuỗi băm |
-| `biostar_client_test.py` | Lệnh cửa BioStar 2 qua mock: chỉ 5 thao tác và cửa đã khai báo, đọc trạng thái trước và sau lệnh, thiết bị mất kết nối / báo động không gửi lệnh, lỗi trong thân HTTP 200, timeout → *Chưa rõ kết quả*, không gửi lại, không lộ mật khẩu |
+| `biostar_client_test.py` | Lệnh cửa BioStar 2 qua mock: chỉ 6 thao tác cho phép và cửa đã khai báo, đọc trạng thái trước và sau lệnh, thiết bị mất kết nối / báo động không gửi lệnh, lỗi trong thân HTTP 200, timeout → *Chưa rõ kết quả*, không gửi lại, không lộ mật khẩu |
 | `doors_test.py` | Cửa server room: quyền riêng, mật khẩu chung bị chặn, lý do bắt buộc, nhật ký ghi trước khi gửi lệnh, chuỗi băm, công tắc, đổi cấu hình khi cửa đang mở, nhắc mỗi 6 giờ không trùng, ghi nhận đóng tại chỗ, CSV |
 | `perf_equiv_test.py` | Tra whitelist / safe-list, chọn object khi bỏ chặn, ghép quyền VPN bằng chỉ mục cho kết quả y hệt cách quét tuần tự cũ trên dữ liệu ngẫu nhiên; 2.000 IP × 20.000 dòng whitelist dưới 1 giây |
 | `history_batches_test.py` | Lịch sử thay đổi trả đủ dòng của lô 500 IP, đúng thứ tự và bộ lọc; cache group không trả bản cũ sau khi quét lại; kiểm tra toàn vẹn phát hiện sửa / xoá trên cả 6 bảng nhật ký |
@@ -854,6 +858,7 @@ python tools/perf_bench.py compare truoc.json sau.json
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.15.0** (30/12/2026) | Cửa server room: nhận BioStar 2 chạy `http://` trên IP nội bộ (kèm cảnh báo không mã hoá) · *Kiểm tra kết nối* chạy ngay với thông tin đang nhập, chưa cần lưu · chọn cửa từ danh sách của BioStar thay cho gõ ID |
 | **2.14.0** (26/12/2026) | **Tối ưu hiệu suất** (đo trên dữ liệu giả lập, `docs/architecture.md` mục 39): báo cáo 366 ngày 4,9 s → 2,0 s lần đầu, 0,1 s các lần sau · tra whitelist 20.000 dòng nhanh hơn trên 60 lần, tự động chặn tra whitelist trên 250 lần · Excel, CSV lịch sử nhanh khoảng 4 lần · mở lại trang từ 46 còn 3 request · RAM đỉnh báo cáo dài từ 884 MB còn 205 MB · sửa lỗi Lịch sử thay đổi hiện thiếu dòng của lô lớn |
 | **2.13.1** (26/12/2026) | **Đổi tên app thành Security Operations** (giao diện, email, tin Teams / Discord, báo cáo PDF / Excel). Tên người gửi email đã lưu trong Cài đặt giữ nguyên, quản trị viên tự sửa · rule lọc mail theo tiêu đề `[Firewall Management]` cần đổi sang `[Security Operations]` · tên repo, image, Kubernetes, app Entra không đổi |
 | **2.13.0** (26/12/2026) | Tab *Cửa server room*: mở / đóng cửa từ xa qua BioStar 2, bắt buộc lý do, quyền riêng từng người, nhật ký chuỗi băm + CSV, nhắc đóng qua email mỗi 6 giờ |
