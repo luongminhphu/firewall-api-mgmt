@@ -17,8 +17,8 @@ Chạy: python mock/mock_graph.py --port 4470
   GET /_wg/rest/platform/allocation/v2/{account}/assets/summary/firebox (WatchGuard-API-Key "wg-key"; offset/limit) ·
   POST /_wg/_set {"devices","fail","empty","page_cap","no_total","reset"}
 - BioStar 2 giả lập (tiền tố /_biostar, tài khoản srb-door/door-pass, cửa 11 và 12): POST /_biostar/api/{login,logout,
-  doors/status,doors/unlock,doors/release} · POST /_biostar/_reset · POST /_biostar/_set
-  {"doors":{"11":{"flags","opened","unlocked","stuck"}},"fail":{op:{"http","body_code","message","row_code",
+  doors/status,doors/unlock,doors/release,v2/doors/search} · GET /_biostar/api/doors · POST /_biostar/_reset · POST /_biostar/_set
+  {"doors":{"11":{"flags","opened","unlocked","stuck","name"}},"fail":{op:{"http","body_code","message","row_code",
   "no_code","late_code","sleep","garbage","after"}}} · GET /_biostar/_calls
 - POST /_reset  xóa toàn bộ tin · GET /_calls  số lần gọi messages (kiểm tra chu kỳ đọc)
 """
@@ -403,6 +403,16 @@ def _bs_reply(code="0", message="Success", status=200, **extra):
     return JSONResponse({**extra, "Response": {"code": code, "message": message}}, status_code=status)
 
 
+@app.post("/_biostar/api/v2/doors/search")  # khai báo trước route catch-all
+async def biostar_door_search(request: Request):
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    ok = body == {"limit": 500, "door_group_id": 1} and all(type(v) is int for v in body.values())
+    return await _bs_door_list(request, "door_search", ok)
+
+
 @app.post("/_biostar/api/{path:path}")
 async def biostar_api(path: str, request: Request):
     op = path.removeprefix("doors/")
@@ -443,7 +453,7 @@ async def biostar_api(path: str, request: Request):
             if d.get("delay"):
                 d["delay"] -= 1
                 d["unlocked"] = d["unlocked"] or not d["delay"]
-        rows = [{"door_id": {"id": str(i)}, "unlocked": str(d["unlocked"]).lower(),
+        rows = [{"door_id": {"id": str(i), **({"name": d["name"]} if "name" in d else {})}, "unlocked": str(d["unlocked"]).lower(),
                  "opened": str(d["opened"]).lower(), "status": str(d["flags"]), "alarm": "0"} for i, d in BS["doors"].items()]
         extra["DoorStatusCollection"] = {"total": len(rows), "rows": rows}
     elif op != "logout":
@@ -466,22 +476,28 @@ async def biostar_api(path: str, request: Request):
     return _bs_reply(**extra)
 
 
-@app.get("/_biostar/api/doors")
-async def biostar_doors(request: Request):
-    BS["calls"].append({"op": "doors", "door_id": None})
-    f = BS["fail"].get("doors", {})
+async def _bs_door_list(request: Request, op: str, valid: bool = True):
+    BS["calls"].append({"op": op, "door_id": None})
+    f = BS["fail"].get(op, {})
     if request.headers.get("bs-session-id") != BS_SESSION:
         return _bs_reply("10", "Login required", 401)
+    if not valid:
+        return _bs_reply("20", "Invalid query parameter")
     if f.get("sleep"):
         await asyncio.sleep(f["sleep"])
     if f.get("http"):
         return _bs_reply("1", "forced", f["http"])
     if f.get("garbage"):
         return Response("<html>garbage</html>")
-    rows = f["rows"] if "rows" in f else [{"id": str(i), "name": f"Cửa {i}"} for i in BS["doors"]]
+    rows = f["rows"] if "rows" in f else [{"id": str(i), "name": f"Cửa {i}"} for i in reversed(BS["doors"])]
     if "rows" not in f:
         rows[0]["code"] = "7"  # dữ liệu cửa có trường `code`, không phải mã lỗi
     return _bs_reply(DoorCollection={"total": 2, "rows": rows})
+
+
+@app.get("/_biostar/api/doors")
+async def biostar_doors(request: Request):
+    return await _bs_door_list(request, "doors")
 
 
 @app.post("/_biostar/_reset")

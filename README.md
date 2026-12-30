@@ -330,7 +330,7 @@ kubectl kustomize deploy/k8s/overlays/rancher/ | less        # xem trước
 kubectl apply -k deploy/k8s/overlays/rancher/
 kubectl -n sophos-blocker rollout status statefulset/soc-rapid-block-db
 kubectl -n sophos-blocker rollout status deployment/soc-rapid-block-app
-curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.15.0"}
+curl -s https://<host>/api/health     # {"status": "ok", "app": "Security Operations", "version": "2.15.1"}
 ```
 
 Có thể làm bằng giao diện: Rancher ▸ **Import YAML**, dán kết quả `kubectl kustomize …`, chọn namespace `sophos-blocker`.
@@ -715,7 +715,7 @@ Chỉ người có ô **Được mở / đóng cửa server room** (tab *Ngườ
 
 **Cấu hình** (quản trị viên, *Cài đặt › Cửa server room*): địa chỉ `https://` (hoặc `http://` kèm IP nội bộ 10.x, 172.16–31.x, 192.168.x nếu máy chủ không có HTTPS), tài khoản, mật khẩu BioStar (mã hoá AES-256-GCM, không trả về client), danh sách cửa (địa điểm, tên, ID cửa trên BioStar) và công tắc cho phép mở cửa. Mặc định tắt.
 
-**Chọn cửa từ danh sách**: nhập địa chỉ, tài khoản, mật khẩu rồi bấm *Kiểm tra kết nối* (chưa cần lưu). Kết nối được thì ô ID cửa thành danh sách cửa của BioStar để chọn. BioStar không trả tên cửa thì danh sách chỉ hiện ID. Mỗi lần kiểm tra bằng địa chỉ chưa lưu đều ghi vào nhật ký hệ thống.
+**Chọn cửa từ danh sách**: nhập địa chỉ, tài khoản, mật khẩu rồi bấm *Kiểm tra kết nối* (chưa cần lưu). Kết nối được thì ô ID cửa thành danh sách cửa của BioStar để chọn. Tên cửa ghép theo đúng ID mà BioStar trả về. Cửa nào không có tên, hoặc BioStar trả tên không khớp nhau, thì chỉ hiện ID; dòng kết quả nêu lý do. Đối chiếu tên với trang Doors của BioStar trước khi lưu. Mỗi lần kiểm tra bằng địa chỉ chưa lưu đều ghi vào nhật ký hệ thống.
 
 **Dùng `http://`**: mật khẩu BioStar và lệnh mở cửa đi không mã hoá, người cùng đường mạng có thể đọc hoặc giả mạo. Nên bật HTTPS trên BioStar khi có thể; nếu không, chỉ cho máy chủ của app truy cập cổng BioStar.
 
@@ -858,6 +858,7 @@ python tools/perf_bench.py compare truoc.json sau.json
 
 | Phiên bản | Nội dung chính |
 |---|---|
+| **2.15.1** (30/12/2026) | Cửa server room: danh sách chọn cửa đọc tên từ thêm hai nguồn của BioStar; thiếu tên thì *Kiểm tra kết nối* nêu lý do |
 | **2.15.0** (30/12/2026) | Cửa server room: nhận BioStar 2 chạy `http://` trên IP nội bộ (kèm cảnh báo không mã hoá) · *Kiểm tra kết nối* chạy ngay với thông tin đang nhập, chưa cần lưu · chọn cửa từ danh sách của BioStar thay cho gõ ID |
 | **2.14.0** (26/12/2026) | **Tối ưu hiệu suất** (đo trên dữ liệu giả lập, `docs/architecture.md` mục 39): báo cáo 366 ngày 4,9 s → 2,0 s lần đầu, 0,1 s các lần sau · tra whitelist 20.000 dòng nhanh hơn trên 60 lần, tự động chặn tra whitelist trên 250 lần · Excel, CSV lịch sử nhanh khoảng 4 lần · mở lại trang từ 46 còn 3 request · RAM đỉnh báo cáo dài từ 884 MB còn 205 MB · sửa lỗi Lịch sử thay đổi hiện thiếu dòng của lô lớn |
 | **2.13.1** (26/12/2026) | **Đổi tên app thành Security Operations** (giao diện, email, tin Teams / Discord, báo cáo PDF / Excel). Tên người gửi email đã lưu trong Cài đặt giữ nguyên, quản trị viên tự sửa · rule lọc mail theo tiêu đề `[Firewall Management]` cần đổi sang `[Security Operations]` · tên repo, image, Kubernetes, app Entra không đổi |

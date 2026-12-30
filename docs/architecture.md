@@ -1030,3 +1030,12 @@ Chủ sản phẩm cho biết máy chủ BioStar 2 chỉ có http và yêu cầu
 - **Kiểm tra bằng giá trị trên form**: `POST /api/settings/doors/test` nhận body tuỳ chọn, không lưu gì. Mật khẩu đã lưu chỉ dùng lại khi địa chỉ, tài khoản không đổi và không hạ kiểm tra TLS. Cần quản trị viên đích danh, mỗi lúc một lần, audit `door.config_test` ghi trước khi gọi mạng.
 - **Danh sách cửa**: thêm một thao tác chỉ đọc `GET /api/doors` vào `policy.py`. ID lấy từ `/api/doors/status`; tên là phần bổ sung, đọc lỗi thì chỉ hiện ID.
 - **Chưa kiểm chứng trên BioStar thật**: chưa tìm thấy tài liệu công khai của Suprema cho `GET /api/doors`; hình dạng phản hồi suy từ phản hồi tạo cửa và các API danh sách cùng kiểu.
+
+## 41. Tên cửa BioStar (v2.15.1, 30/12/2026)
+
+Trên BioStar thật, bản 2.15.0 kết nối được nhưng danh sách chỉ có ID, không có tên; lý do chỉ nằm trong log.
+
+- **Ba nguồn tên**, hỏi lần lượt và dừng khi đủ: `door_id.name` trong `/api/doors/status` → `GET /api/doors` → `POST /api/v2/doors/search` (thao tác chỉ đọc mới trong `policy.py`, body cố định `limit` 500, `door_group_id` 1).
+- **Ghép theo ID**, không theo thứ tự. Hai tên khác nhau cho cùng ID thì bỏ tên, chỉ hiện ID: thà thiếu tên còn hơn mở nhầm cửa.
+- **Nêu lý do**: *Kiểm tra kết nối* ghi từng nguồn lỗi vì sao (đã lọc bí mật). Trang cửa, nhắc cửa mở và lệnh cửa không đọc tên.
+- **Chưa kiểm chứng trên BioStar thật**: `/api/v2/doors/search` chỉ thấy trong một dự án công khai tích hợp BioStar X.
